@@ -7,7 +7,8 @@ overlays) followed every loader and text buffer in the engine; none overflows
 today, and checks a to e keep it that
 way (f is the Logic keyword cards, g the bag model texture, h the room names, i the opening card,
 j the evidence icons, k the nameplates, l the marker letters, m the item pictures, n the menu button,
-o the Bigg Building pictures, p the map pieces and plans, q the nurse's cap, s the background signs).
+o the Bigg Building pictures, p the map pieces and plans, q the nurse's cap, s the background signs,
+t the location-card boxes).
 They read jpn/spt.bin, jpn/idlocal.bin, com/cutdata.bin,
 jpn/logic_keyword_local.bin, jpn/modelitemlocal.bin, jpn/cutobj_local.bin, jpn/opening_local.bin and
 com/idcom.bin out of the finished ROM (after the last step that writes any of them), compare idlocal,
@@ -137,6 +138,10 @@ s. background signs. The pictures tools/props.py redraws (SIGN_ENTRIES: com/mapb
    traced, so the stored size stays at or under the fan's. jpn/upcut_local.bin is rebuilt by
    tools/cg_art.py first, so there only the sign entries are compared: table field the fan's, slot of
    the fan's size, the stream decoding inside it, and only pixel data changed.
+t. location-card boxes. A box opened by {E101}<FFFF> (the location and date cards) must not be closed straight away by
+   {E102}: that is an empty box which waits for A, and the Begin Investigation banner on the top screen freezes behind it
+   (issue 6, 1.11.5, spt entry 4 string 4). The fan and the retail Japanese script close none that way (0 of 1,515 and 0 of
+   1,561), so the count in jpn/spt.bin must be 0 (tools/dstext.py _card_box_open_after_text keeps convert() from adding one).
 """
 import os
 import struct
@@ -351,6 +356,26 @@ def check_boxes(entries):
                 if app > best:
                     best, where = app, (i, r)
     return best, where, boxes, lbest, lwhere
+
+
+def check_card_boxes(entries):
+    """Check t. -> (number of {E101}<FFFF> boxes, number closed straight away). Raises when any {E101}<FFFF> is
+    followed at once by {E102}: an empty box that waits for a button press (issue 6)."""
+    cards, bad = 0, []
+    for i in sorted(entries):
+        ent = entries[i]
+        if not _is_spt(ent):
+            continue
+        for r, _a, _ln, u in all_strings(ent, ds=True):
+            for k in range(len(u) - 3):
+                if u[k] == 0xE101 and u[k + 1] == 0xFFFF:
+                    cards += 1
+                    if u[k + 3] == 0xE102:
+                        bad.append((i, r))
+    if bad:
+        raise BufCheckError('spt %d {E101}<FFFF> box(es) closed straight away by {E102} (an empty box that waits for A), '
+                            'first at entry %d row %d; the count must be 0' % (len(bad), bad[0][0], bad[0][1]))
+    return cards, len(bad)
 
 
 def check_exam_rows(entries):
@@ -765,6 +790,7 @@ def check_blobs(spt, idlocal, cutdata, fan_idlocal):
     a_entry, a_need, exempt, n_spt = check_spt_need(entries)
     b_max, b_where, n_boxes, l_max, l_where = check_boxes(entries)
     c_max, c_where = check_exam_rows(entries)
+    t_cards, t_bad = check_card_boxes(entries)
     n_id, changed = check_idlocal(idlocal, fan_idlocal)
     e_rec, e_size = check_cutdata(cutdata)
     ex = ', '.join('%d at %#x' % kv for kv in sorted(exempt.items())) or 'none'
@@ -774,12 +800,13 @@ def check_blobs(spt, idlocal, cutdata, fan_idlocal):
             '(loose text runs, reported not limited: max %d at entry %d row %d); '
             '(c) exam rows max %d of %d plain units at entry %d row %d; '
             '(d) idlocal %d entries same size as the fan except %s; '
-            '(e) cutdata slot %d has %d of %d records, %d of %d bytes'
+            '(e) cutdata slot %d has %d of %d records, %d of %d bytes; '
+            '(t) %d {E101}<FFFF> card boxes, %d closed straight away by {E102}'
             % (a_need, SPT_LIMIT, a_entry, n_spt, ex,
                b_max, BOX_LIMIT, b_where[0], b_where[1], n_boxes, l_max, l_where[0], l_where[1],
                c_max, EXAM_ROW_LIMIT, c_where[0], c_where[1],
                n_id, ch,
-               CUT_SLOT, e_rec, CUT_MAX_RECORDS, e_size, CUT_MAX_DSIZE))
+               CUT_SLOT, e_rec, CUT_MAX_RECORDS, e_size, CUT_MAX_DSIZE, t_cards, t_bad))
 
 
 def check_logic_cards(built, fan):

@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import locate
 from paths import work, data, FROZEN
 
-VERSION = '1.11.5'
+VERSION = '1.11.6'
 ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # sha256 of the ROM this version's tools produce from the AAI2 Final v2 base.
 # --verify checks a built ROM against it. Update ONLY when the injector changes
@@ -32,10 +32,13 @@ ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # the fan ROM's own arm9 font table instead of an estimate, and a word too long for
 # the box is broken instead of running off the edge - the whole script moves;
 # v1.11.4: choice strips set under 14 px are no longer double drawn, floor 0.80 -
-# only jpn/idlocal.bin changes).
+# only jpn/idlocal.bin changes;
+# v1.11.6: the Gourd Lake location card no longer opens an empty box - dstext.convert keeps
+# its {E102} off a card whose own {E101 FFFF} opener is already buffered - only jpn/spt.bin
+# (plus the version text in jpn/title_local.bin) changes).
 # NOTE this hash is VERSION-SPECIFIC: title_assets paints 'v' + VERSION onto the
 # title screen, so bumping VERSION alone changes the ROM. Move both together.
-REFERENCE_ROM_SHA256 = 'e0eb68c5f84673e517212b790706f2523ed244bd35e4372f388fcd8d6139f83b'
+REFERENCE_ROM_SHA256 = '14d2fe82645442bab8e013fe863381e3affd1acb4c4d90158fec886d64f77aed'
 
 # Bundle name prefixes -> where their TextAssets go. Addressables appends a content
 # hash to every bundle, so these must be matched by prefix, never by full name.

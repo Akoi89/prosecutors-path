@@ -3,7 +3,7 @@
     python tools/test_bufcheck.py <built rom> [dump folder]
 
 Reads the three built files out of the ROM, shows the unmodified blobs pass,
-then feeds each of checks a to q and s (there is no r) a mutated copy (in memory only) and requires a
+then feeds each of checks a to q, s and t (there is no r) a mutated copy (in memory only) and requires a
 BufCheckError. Prints the message of each. Raises if any mutation is accepted
 or the clean blobs are refused.
 """
@@ -999,6 +999,29 @@ def main(rom_path, dumpdir='dump'):
             if not rebuilt:
                 must_raise('%s %d fan entry not flagged LZ11' % (cont, e),
                            lambda: bufcheck.check_signs(cont, bytes(bad4), bytes(bad4)), expect='expected to be an LZ11 stream')
+    print('t. location-card boxes ({E101}<FFFF> closed straight away by {E102}, issue 6)')
+    ents_t = bufcheck.spt_entries(spt)
+    n_cards, n_bad = bufcheck.check_card_boxes(ents_t)
+    if n_bad or n_cards < 1000:
+        raise SystemExit('FAILED: clean build reports %d card boxes, %d closed straight away' % (n_cards, n_bad))
+    print('  clean build: %d {E101}<FFFF> boxes, %d closed straight away' % (n_cards, n_bad))
+    hit = None
+    for ti in sorted(ents_t):
+        if not bufcheck._is_spt(ents_t[ti]):
+            continue
+        for tr, _a, _ln, tu in all_strings(ents_t[ti], ds=True):
+            for tk in range(len(tu) - 3):
+                if tu[tk] == 0xE101 and tu[tk + 1] == 0xFFFF and tu[tk + 3] != 0xE102:
+                    hit = (ti, tr, tk)
+                    break
+            if hit:
+                break
+        if hit:
+            break
+    ti, tr, tk = hit
+    must_raise('entry %d row %d: {E102} put straight after {E101}<FFFF>' % (ti, tr), lambda: bufcheck.check_blobs(
+        swap_entry(spt, ti, replace_row(ents_t[ti], tr, lambda u: u[:tk + 3] + [0xE102] + u[tk + 3:])), idl, cut, fan),
+        expect='closed straight away by {E102}')
     print('all negative tests raised, boundary cases passed')
 
 

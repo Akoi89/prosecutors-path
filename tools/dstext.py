@@ -1629,6 +1629,22 @@ def selfcheck_hyphen_newlines():
     return bad
 
 
+def _card_box_open_after_text(buf):
+    """True when, after the last word in buf, the card's OWN box opener {E101}<FFFF> is already
+    buffered. The source then carries the card in its own box (prose, {E106}, staging, {E101 FFFF},
+    {E20D} rows), so the row-start split in convert() must not add a break of its own after the
+    flushed buffer: it would land straight after {E101}<FFFF> and make an empty box that waits for
+    A (issue 6, spt entry 4 string 4, the Gourd Lake card: the Begin Investigation banner froze
+    behind it). The fan and the retail JP never close an {E101 FFFF} box straight away."""
+    for k in range(len(buf) - 1, -1, -1):
+        kind, tok = buf[k]
+        if kind == 'w':
+            return False
+        if kind == 'c' and len(tok) > 1 and tok[0] == 0xE101 and tok[1] == 0xFFFF:
+            return True
+    return False
+
+
 def convert(units, wrap=True, page=True, hard_nl='e20d'):
     """hard_nl: 'e20d' keeps a source newline as a line break only when {E20D} follows
     (location/date cards); True keeps every newline; False folds them all to spaces."""
@@ -2041,8 +2057,14 @@ def convert(units, wrap=True, page=True, hard_nl='e20d'):
                 # (unaffected), 79 are later card rows and EVERY ONE has 'br'
                 # as its predecessor, and exactly 1 fires - the Gourd Lake card
                 # this branch exists for. Cards split: 0.
+                card_opened = _card_box_open_after_text(buf)
                 emit(buf, WAIT_BREAK)
-                out.extend((WAIT_BREAK, 0xE107, NEW_BOX_ARG))
+                # The card already has its own box opener ({E101 FFFF}) in what was just
+                # flushed, so no break of ours follows it: that {E102} was an empty box
+                # that waits for A (issue 6, entry 4 string 4, Gourd Lake). The prose is
+                # laid out exactly as before.
+                if not card_opened:
+                    out.extend((WAIT_BREAK, 0xE107, NEW_BOX_ARG))
                 buf = [('c', tok)]; dq_open = False
             else:
                 # {E106} stays in RESET (other tools - audit_typography,
