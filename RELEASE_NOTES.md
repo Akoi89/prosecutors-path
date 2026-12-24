@@ -47,6 +47,7 @@ Version 1.11.6 fixes a stuck banner in Episode 1: after the first Logic connecti
 
 ## Known problems
 
+- **Older saves can get stuck.** If Continue shows "Turnabout Trigger, Beginning" and the save is from an older version, choose "From chapter start", not "From save point". It can seem fine for a while and then stop. Coming from 1.11.2 or older, do the same in whatever chapter you're in, to be safe.
 - JPScaravino has finished Episodes 1, 3, 4 and 5 (Episode 5 on 1.11.1) and the second half of Episode 2. JuanCraft_yt played all of Episode 2 on 1.11.4 and reported that everything works and looks good. He also said Episode 3 worked from start to finish, without saying which build. A lot of optional dialogue hasn't been played by anyone.
 - I checked every topic button by its rendered picture, and all of them fit their boxes, but I haven't checked each one in a running game. JuanCraft_yt looked at renders of the 17 new buttons and called them significantly better.
 - I checked the Case 3 fix in the emulator from a save just before the memory scene: on 1.11.1 the screen goes white and stays that way, and with the fix the scene plays on. I haven't replayed the rebuttal leading into it, and the reporter hasn't confirmed yet.

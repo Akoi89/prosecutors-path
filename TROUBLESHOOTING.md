@@ -60,6 +60,9 @@ page, or build from source. On macOS also `xattr -d com.apple.quarantine <file>`
 version's two published hashes, one for the patched ROM and one for a ROM the program builds.
 MATCH with either means it is exactly this version's result, whoever built it.
 
+**The game gets stuck after I updated**
+Go back to the title screen, choose Continue, then "From chapter start" instead of "From save point". A save remembers its exact place in the script, and that place can move when a new version changes the text before it. The game may play on for a while first, then stop with an empty message box or a black top screen, and no button helps. I've seen it on 1.11.6 with 1.11.5 saves from the first chapter of Episode 1 ("Turnabout Trigger, Beginning"). From reading the script, saves from the fan translation or from 1.11.2 and older can have the same problem in other chapters.
+
 **A scene hangs mid-dialogue while playing**
 Your save is not damaged; the text is read-only data. Restart the chapter and please
 [open an issue](https://github.com/Akoi89/prosecutors-path/issues) with where it
@@ -68,7 +71,7 @@ the release notes. v1.1.0 remains downloadable if you want the most conservative
 
 **In-game issues inherited from the fan translation**
 The voice-command shout ("Objection!"/"Hold It!" into the mic) and the occasional empty
-text box on save-load are known AAI2 fan-patch issues, not caused by this tool.
+text box on save-load are known AAI2 fan-patch issues, not caused by this tool. If the box stays empty and no button works after an update, see "The game gets stuck after I updated" above.
 
 ## Still stuck?
 

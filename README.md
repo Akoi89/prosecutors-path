@@ -41,8 +41,7 @@ Episode 3 opening card are all redrawn or swapped in at build time.
 > Wrong or odd wording, text that runs past its box, a name that changes between screens,
 > a mouth that moves on a silent line, a card that reads differently from the dialogue:
 > all of it is worth sending. Which episode and chapter is enough, and a photo beats a
-> description. Your save is never at risk; the text is read-only data, so a hang costs you
-> the chapter and nothing else.
+> description. A hang doesn't damage your save, it only costs you the chapter.
 >
 > Don't check first to see whether I already know. A duplicate costs me nothing and a
 > report somebody talked themselves out of costs me a bug.
@@ -94,6 +93,8 @@ list it falls on, send it anyway.
 
 Two ways in, and `--verify` confirms the result of either. They end at the same ROM apart from two
 newspaper pictures, explained under the build steps below.
+
+**Updating, or coming from the fan translation?** Finish the chapter you're in on your old ROM before you switch. If you've already switched partway through a chapter, choose "From chapter start", not "From save point". The save remembers its place in the old script, and the game can get stuck there on the new one. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 **Apply the patch** if you have the fan ROM and want it done in seconds:
 

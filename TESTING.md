@@ -133,8 +133,7 @@ DSPico, and the 1.11.0 release build boots on both. For 1.11.1: The 1.11.1 relea
 hasn't been booted on hardware yet. Nothing deeper than the 1.11.3 result has been tried on real
 hardware, and no original DS has been tried at all.
 
-If the game ever hangs mid-scene, your save isn't damaged, since text is read-only data.
-Restart the chapter and open an issue saying where it happened. Issue #1 is the thread
+If the game ever hangs mid-scene, your save isn't damaged. Restart the chapter and open an issue saying where it happened. If you updated partway through that chapter, see TROUBLESHOOTING.md first. I tried two 1.11.5 saves from the first chapter of Episode 1 on 1.11.6 in the emulator, twice each: both got stuck with "From save point", and both play on 1.11.5. Issue #1 is the thread
 for playtest reports.
 
 ## If you find something
