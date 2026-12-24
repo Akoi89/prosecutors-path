@@ -35,14 +35,19 @@ W8 = np.array((3.0, 4.0, 2.0))
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # The baked patches are imported by name from item_pics.NEWSPAPERS, which PyInstaller cannot see; these static imports are
-# what put them in the frozen exe. A file that is not there stays None and load_patch reports it as an ItemError.
+# what put them in the frozen exe. The two files are not in the public repository, so the released programs do not have them:
+# a file that is not there stays None, and item_pics leaves the page that needs it as the fan's (missing_patches).
 try:
     import newspaper_patch_2
-except ImportError:
+except ModuleNotFoundError as _ex:
+    if _ex.name != 'newspaper_patch_2':       # the file is there but broken
+        raise
     newspaper_patch_2 = None
 try:
     import newspaper_patch_20
-except ImportError:
+except ModuleNotFoundError as _ex:
+    if _ex.name != 'newspaper_patch_20':
+        raise
     newspaper_patch_20 = None
 _PATCHES = {'newspaper_patch_2': newspaper_patch_2, 'newspaper_patch_20': newspaper_patch_20}
 
@@ -238,9 +243,23 @@ def _patch_module(name):
     if m is None:
         try:
             m = importlib.import_module(name)
-        except ImportError as ex:
+        except ModuleNotFoundError as ex:
+            if ex.name != name:                   # the file is there but broken
+                raise
             raise _err('patch %s is not available (%s)' % (name, ex))
     return m
+
+
+def missing_patches(spec):
+    """The names in the spec's `patches` whose files this build does not have."""
+    from item_pics import ItemError
+    out = []
+    for name in spec.get('patches', ()):
+        try:
+            _patch_module(name)
+        except ItemError:
+            out.append(name)
+    return out
 
 
 def load_patch(name):

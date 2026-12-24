@@ -56,7 +56,7 @@ def extract_font(bundle_dir, bundle_prefix, name, cache):
     if name in cache:
         return cache[name]
     import UnityPy
-    hits = [p for p in glob.glob(os.path.join(bundle_dir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bundle_dir), '*.bundle'))
             if os.path.basename(p).startswith(bundle_prefix)]
     if not hits:
         raise SystemExit('no bundle starting with %r in %s' % (bundle_prefix, bundle_dir))

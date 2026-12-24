@@ -101,7 +101,7 @@ def find_collection(extra=()):
         if d and os.path.isdir(os.path.join(d, MARKER)):
             return d
     for common in steam_libraries():
-        for game in sorted(glob.glob(os.path.join(common, '*'))):
+        for game in sorted(glob.glob(os.path.join(glob.escape(common), '*'))):
             if os.path.isdir(os.path.join(game, MARKER)):
                 return game
     return None
@@ -114,7 +114,7 @@ def find_fan_rom(dirs):
         if not d or not os.path.isdir(d) or d in seen:
             continue
         seen.add(d)
-        cands += sorted(glob.glob(os.path.join(d, '*.nds')))
+        cands += sorted(glob.glob(os.path.join(glob.escape(d), '*.nds')))
     for p in cands:
         if os.path.getsize(p) == FAN_ROM_SIZE and sha256(p) == FAN_ROM_SHA256:
             return p, True

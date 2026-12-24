@@ -88,7 +88,7 @@ def _find_bundle(bdir, kind):
     """The one bundle of `kind` ('main' or 'trial') in bdir; the prefixes are not prefixes of each other, and the
     classic bundle is never the main one."""
     pre = BUNDLES[kind]
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
             if os.path.basename(p).lower().startswith(pre)
             and (kind == 'trial' or ('_classic' not in os.path.basename(p).lower() and '_trial' not in os.path.basename(p).lower()))]
     if not hits:
@@ -932,6 +932,14 @@ def _extents_of(d):
     return {i: (t.ents[i][0], t.ents[order[k + 1]][0] if k + 1 < len(order) else len(d)) for k, i in enumerate(order)}
 
 
+def skipped_newspapers():
+    """The NEWSPAPERS entries whose baked patch file this build does not have. They keep the fan's picture whole: without
+    the patch a page would carry half of each lettering. The files are not in the public repository (.gitignore), so this
+    is every released program and every source build from a clone."""
+    import newspaper
+    return [e for e, spec in sorted(NEWSPAPERS.items()) if newspaper.missing_patches(spec)]
+
+
 def patch_upcut(upcut_bytes, fan_upcut_bytes, cov, classes, dumpdir):
     """-> (new upcut_local bytes, {entry: (decoded, stored, fan stored, changed pixels)})."""
     import choice_strips as cs
@@ -940,8 +948,9 @@ def patch_upcut(upcut_bytes, fan_upcut_bytes, cov, classes, dumpdir):
     idl = cs.Idlocal(upcut_bytes)
     repl, changed_px = {}, {}
     reg = None
+    skipped = skipped_newspapers()
     for e, spec in sorted(list(UPCUT_PICS.items()) + list(UPCUT_SWAPS.items()) + list(UPCUT_LOCALS.items()) + list(BUBBLES.items()) + list(BANNERS.items()) + list(NEWSPAPERS.items())):
-        if spec['cls'] not in classes:
+        if spec['cls'] not in classes or e in skipped:
             continue
         gfx, palb = _content(idl, e), _content(idl, e + 1)
         for what, blob, want in (('graphics', gfx, spec['sha']), ('palette', palb, spec['pal_sha'])):
@@ -1083,6 +1092,9 @@ def apply_to_rom(rom, dumpdir, log=None, any_rom=False, classes=None):
             raise ItemError('%s (pass --any-rom to build without the item pictures)' % e)
         log('item pictures: NOT redrawn, --any-rom given (%s)' % e)
         return rom, False
+    if 'newspaper' in classes:
+        for e in skipped_newspapers():
+            log('item picture %s entry %d: left as the fan\'s, its patch file is not in this build' % (UPCUT, e))
     for nm, res in ((UPCUT, up_res), (IDCOM, ic_res), (LOGICKW, lk_res)):
         for e, (dec, st, fst, px) in sorted(res.items()):
             log('item picture %s entry %d: %d px changed, decoded %d bytes, stored %d (fan %d)' % (nm, e, px, dec, st, fst))

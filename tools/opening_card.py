@@ -216,7 +216,7 @@ def extract(bdir, dumpdir):
     """Save the English and Japanese atlases (the part holding the DS sheet,
     turned upright) and the cell list of opObj02_032_256 into
     dump/title/opening/. Raises SystemExit if the bundle or an asset is missing."""
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle')) if os.path.basename(p).lower().startswith(BUNDLE_PREFIX)]
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle')) if os.path.basename(p).lower().startswith(BUNDLE_PREFIX)]
     if not hits:
         raise SystemExit('opening card: no bundle starting with %r in %s' % (BUNDLE_PREFIX, bdir))
     import UnityPy

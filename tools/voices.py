@@ -73,7 +73,7 @@ def extract(bdir, dumpdir):
     import UnityPy
     out = voice_dir(dumpdir)
     os.makedirs(out, exist_ok=True)
-    bundles = glob.glob(os.path.join(bdir, BUNDLE_PREFIX + '*.bundle'))
+    bundles = glob.glob(os.path.join(glob.escape(bdir), BUNDLE_PREFIX + '*.bundle'))
     if not bundles:
         raise SystemExit('no %s*.bundle under %s' % (BUNDLE_PREFIX, bdir))
     want = {'SE_%d%s' % (n, suf): n for n, (_, _, suf) in SLOTS.items()}

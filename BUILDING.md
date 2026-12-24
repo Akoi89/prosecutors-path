@@ -19,13 +19,10 @@ python tools/build.py --fan-rom "GK2 (AAI2 Final v2).nds" --skip-extract -o out/
 sha256sum out/check.nds
 ```
 
-Every refactor in this repo's history was gated on that hash staying put. For
-v1.3.1 the reference is
-`176ea39fa62df6c9d115f7200ffdba231601cfd639d04b7ad226d0e41ebdad8a`
-(v1.3.0's was `50e6af8f…`, v1.2.1's `ee2098ba…` - each move intentional and released)
-(v1.2.0's was `c97635faefda1f131ec33a0c3e15d3fc6f9159dfbc0367d958d75f086643e661`)
-(v1.1.0's was `76a5d740268e914f5cdacf1cb7c7362e500bf3db02c4af3db821242ffb9bdb02`;
-it moved intentionally, and only, with the v1.2.0 text recoveries). If yours moves,
+Every refactor in this repo's history was gated on that hash staying put. The references for the
+current version are in `tools/build.py`: `REFERENCE_ROM_PUBLIC_SHA256` is what a clone builds, and
+`REFERENCE_ROM_SHA256` is the patched ROM, which needs the two newspaper patch files that aren't in
+this repository. `python tools/build.py --verify out/check.nds` checks against both. If yours moves,
 you changed behaviour. Find out why before committing.
 
 ---
@@ -60,6 +57,7 @@ python -m PyInstaller --onefile --name gk2port \
   --add-data "$PWD/tools/cg_art_reg.json;." \
   --add-data "$PWD/tools/bag_tex_reg.json;." \
   --add-data "$PWD/tools/idcom_icons_reg.json;." \
+  --add-data "$PWD/tools/item_pics_reg.json;." \
   --add-data "$PWD/tools/logic_fan_text.json;." \
   --add-data "$PWD/tools/button_icons.json;." \
   --add-data "$PWD/tools/cg_art_final;cg_art_final" \
@@ -90,6 +88,10 @@ Three things that cost time if you don't know them:
   None of that is exercised by `--help`, and a bundle missing any of it looks perfectly
   healthy until someone points it at the game. CI runs it on every binary before it is
   uploaded.
+
+`--selftest` also says whether the two newspaper patch files are in the build. They aren't in
+this repository, so a build from a clone reports them as missing and still passes; those two
+pictures stay the fan translation's.
 
 On Linux/macOS the `;` in `--add-data` becomes `:`.
 
@@ -180,6 +182,10 @@ embeds the local output filename in the patch. Without `-A` the patch is ~206 by
 and differs on every machine; with it, the same inputs give a byte-identical patch anywhere.
 Dropping `-9` costs ~200 KB; `-S lzma` makes no difference; `-N` makes it much worse.
 
+Before a release, run the Windows program itself on the fan ROM and the Collection, start to finish, and check
+its ROM with `--verify`. `--selftest` can't catch a step that fails halfway: 1.11.5 and 1.11.6 passed it and then
+stopped at the newspaper pictures.
+
 Then decode-verify before shipping - the patch, not the build log, is what users apply:
 
 ```bash
@@ -197,7 +203,7 @@ Update `RELEASE_NOTES.md` and `VERSION` in `tools/build.py`, then:
 git tag vX.Y.Z && git push origin vX.Y.Z
 ```
 
-CI builds all four binaries from that exact commit, self-tests each one, and publishes
+CI builds both binaries from that exact commit, self-tests each one, and publishes
 them with a `SHA256SUMS` file. Nothing is uploaded from a local machine, and the release
 is created with `--target $GITHUB_SHA` so the tag and the assets cannot drift apart; an
 earlier release had a tag three commits behind its own binary, which is impossible to

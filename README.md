@@ -92,7 +92,8 @@ list it falls on, send it anyway.
 
 ## Usage
 
-Two ways in, ending at the same ROM, and `--verify` confirms it either way.
+Two ways in, and `--verify` confirms the result of either. They end at the same ROM apart from two
+newspaper pictures, explained under the build steps below.
 
 **Apply the patch** if you have the fan ROM and want it done in seconds:
 
@@ -118,9 +119,17 @@ localization came out of your files than out of one someone uploaded. Full steps
 [DETAILS.md](DETAILS.md), along with how coverage is counted, how the names and episode
 titles are redrawn, what doesn't port and why, and the tool inventory.
 
-Two of the newspaper pictures use patch data that isn't in this repository, so a source build needs
-`--any-rom`, which leaves all of the redrawn evidence pictures as the fan's, and its ROM won't match the
-1.11.6 reference hash.
+Two Episode 1 newspapers (the one about the Zheng Fa president's visit, and "The Yatagarasu Reappears!")
+use patch data that isn't in this repository or in the released programs. If you build the ROM yourself,
+those two pictures stay the fan translation's, so the paper is called Daily Express instead of Mercurial
+News, and the first one keeps the fan's headline. Everything else is the same as the patched ROM. The size
+and hash are different because of that: a ROM you build is 50,547,616 bytes, sha256
+08ccb5dcf0c9a706f7f414d8406a856c205c44105d822e743d3d4ba2e13f6025, and `--verify` accepts
+either ROM.
+
+The first 1.11.5 and 1.11.6 programs stopped with "Build failed" partway through. Fixed ones have been on
+the 1.11.6 release page since 23 December 2026, under the same version number. If yours fails, delete the
+unfinished ROM it left and get the program again from there. The patch was never affected.
 
 ## Credits
 
@@ -156,7 +165,7 @@ a better one: it's for people who want Capcom's official script on the DS.
 
 **Nothing here asks to be taken on trust.** Almost every figure on this page is reproducible
 by running the tools on your own files. `tools/coverage.py` computes the coverage table, and
-`--verify` hashes a finished build against the release's published reference, so a ROM can
+`--verify` hashes a finished build against the release's two published references, so a ROM can
 be trusted without trusting whoever built it. The two exceptions are the message box counts
 in [TESTING.md](TESTING.md), the ~41,700 total and the ~5,100 run by script. Those came from counts made during
 the work and no shipped tool reproduces them, which is why they carry a tilde. Read the

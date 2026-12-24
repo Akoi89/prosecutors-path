@@ -25,7 +25,7 @@ SIDE_MARGIN = 4
 
 def extract_logo(bundle_dir):
     import UnityPy
-    hits = [p for p in glob.glob(os.path.join(bundle_dir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bundle_dir), '*.bundle'))
             if os.path.basename(p).startswith(BUNDLE_PREFIX)]
     if not hits:
         raise SystemExit('no bundle starting with %r in %s' % (BUNDLE_PREFIX, bundle_dir))

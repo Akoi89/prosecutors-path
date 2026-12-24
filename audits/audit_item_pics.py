@@ -60,6 +60,7 @@ class AuditFailure(Exception):
 
 
 _SEEN = []
+_LEFT = []      # pictures this copy of the tools can't redraw (no patch file), so they stay the fan's
 
 
 def _see(what):
@@ -101,6 +102,7 @@ def check(rom, fan_rom, classes=None):
     from nitro import nclr
     problems = []
     del _SEEN[:]
+    del _LEFT[:]
     up_b, up_f = cs.Idlocal(cs.rom_file(rom, P.UPCUT)), cs.Idlocal(cs.rom_file(fan_rom, P.UPCUT))
     for e, spec in sorted(P.UPCUT_PICS.items()):
         if classes and spec['cls'] not in classes:
@@ -317,7 +319,8 @@ def check_newspapers(up_b, up_f, classes=None):
         if classes and spec['cls'] not in classes:
             continue
         what = 'upcut_local entry %d (newspaper)' % e
-        _see(what)
+        left = bool(N.missing_patches(spec))
+        (_LEFT.append if left else _see)(what)
         if hashlib.sha256(P._content(up_f, e)).hexdigest() != spec['sha']:
             problems.append("%s: the fan ROM is not the fan's" % what)
             continue
@@ -325,6 +328,11 @@ def check_newspapers(up_b, up_f, classes=None):
         pb, pf = nclr(up_b.blob(e + 1)), nclr(up_f.blob(e + 1))
         if pb != pf:
             problems.append("%s: palette is not the fan's" % what)
+        if left:
+            # built without the baked patch file (every public build): the page must be the fan's, whole
+            if not np.array_equal(gb, gf):
+                problems.append("%s: redrawn, but its patch file is not in this copy of the tools, so it can't be checked here" % what)
+            continue
         boxes = N.boxes_of(spec)
         ys, xs = np.where(gb != gf)
         out = [(int(x), int(y)) for x, y in zip(xs, ys) if not any(a <= x < c and b <= y < d for a, b, c, d in boxes)]
@@ -582,12 +590,15 @@ def main(argv):
     fan = open(fan_path, 'rb').read()
     problems = check(rom, fan)
     checked = list(dict.fromkeys(_SEEN))
+    left = list(dict.fromkeys(_LEFT))
     if problems:
         for p in problems:
             print('FAIL', p)
         print('audit_item_pics: %d problem(s)' % len(problems))
         return 1
     print('audit_item_pics: %d pictures re-lettered, nothing outside their boxes differs from the fan' % len(checked))
+    for k in left:
+        print("left as the fan's, its patch file is not in this copy of the tools: %s" % k)
     control = check(fan, fan)
     seen = list(dict.fromkeys(_SEEN))
     if seen != checked:

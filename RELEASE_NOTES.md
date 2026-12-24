@@ -63,7 +63,7 @@ Version 1.11.6 fixes a stuck banner in Episode 1: after the first Logic connecti
 
 ## Files
 
-- `gk2port-windows-x64.exe` and `gk2port-linux-x64`: the build tool, with `SHA256SUMS` alongside them. `gk2port --verify` checks a finished ROM against this version's published reference, sha256 14d2fe82645442bab8e013fe863381e3affd1acb4c4d90158fec886d64f77aed (50,547,080 bytes).
+- `gk2port-windows-x64.exe` and `gk2port-linux-x64`: the build tool, with `SHA256SUMS` alongside them. `gk2port --verify` checks a finished ROM against this version's two published references: sha256 14d2fe82645442bab8e013fe863381e3affd1acb4c4d90158fec886d64f77aed (50,547,080 bytes) for the patched ROM, and 08ccb5dcf0c9a706f7f414d8406a856c205c44105d822e743d3d4ba2e13f6025 (50,547,616 bytes) for one the program builds, which keeps the fan's version of two newspaper pictures. The first 1.11.6 programs stopped partway through a build and were replaced on 23 December 2026.
 - `Prosecutors-Path-1.11.6-fan-base.xdelta` (5,636,938 bytes, sha256 1f71bd05dd4a9c9c5c01fb9d9f7d55588363b3fc91c2a625b5f8f4e1085ba668): the patch, uploaded separately and left out of `SHA256SUMS` because it carries Capcom's script.
 - `GK2-v1.11.6.zip` (5,794,700 bytes, sha256 c378c9ea9b762a4eabf2afa7c942e82cfef43c390c7db224554140420b455a98): the same patch bundled with `xdelta3.exe` and a short README.
 - Apply steps, sizes, hashes and troubleshooting are in [README.md](README.md).

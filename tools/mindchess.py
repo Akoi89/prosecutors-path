@@ -341,7 +341,7 @@ def extract(bdir, dumpdir):
     SystemExit if the bundle or any needed sprite is missing, same convention
     as the other title-asset extractors - a real extract should never
     silently ship without this banner."""
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
             if os.path.basename(p).lower().startswith(BUNDLE_PREFIX)]
     if not hits:
         raise SystemExit('mindchess: no bundle starting with %r in %s' % (BUNDLE_PREFIX, bdir))

@@ -51,6 +51,8 @@ def check(cond, what):
 
 
 def main(argv):
+    if P.skipped_newspapers():
+        raise SystemExit('this test needs the patch files tools/newspaper_patch_2.py and _20.py, which are not in the public repository')
     dump = argv[1] if len(argv) > 1 else os.path.join(os.path.dirname(HERE), 'dump')
     fan_up = open(os.path.join(dump, 'ds_fan', 'jpn', 'upcut_local.bin'), 'rb').read()
     idl = cs.Idlocal(fan_up)
@@ -144,9 +146,51 @@ def main(argv):
             sys.path.remove(td)
             sys.modules.pop('newspaper_patch_test', None)
     others(dump, fan_up, idl)
+    without_patches(dump, fan_up, idl)
     icon(dump)
     print('\nnewspaper tests passed')
     return 0
+
+
+def without_patches(dump, fan_up, idl):
+    """A build that lacks the baked patch files (every released program): the pages that need one stay the fan's, whole, and
+    the others are drawn as always."""
+    print('without the patch files')
+    names = sorted(N._PATCHES)
+    kept, mods = dict(N._PATCHES), {n: sys.modules.get(n) for n in names}
+    full, _res = P.patch_upcut(fan_up, fan_up, None, ('newspaper',), dump)
+    try:
+        for n in names:
+            N._PATCHES[n] = None
+            sys.modules[n] = None               # makes `import n` raise ImportError
+        check(P.skipped_newspapers() == [2, 20], 'pages 2 and 20 are skipped')
+        out, res = P.patch_upcut(fan_up, fan_up, None, ('newspaper',), dump)
+        check(list(res) == [6], 'only page 6 is rewritten')
+        import choice_strips as cs
+        back, ref = cs.Idlocal(out), cs.Idlocal(full)
+        for e in (2, 20):
+            check(P._content(back, e) == P._content(idl, e), 'page %d is the fan\'s' % e)
+        check(P._content(back, 6) == P._content(ref, 6), 'page 6 is the same as with the files')
+    finally:
+        N._PATCHES.update(kept)
+        for n, m in mods.items():
+            if m is None:
+                sys.modules.pop(n, None)
+            else:
+                sys.modules[n] = m
+    check(P.skipped_newspapers() == [], 'and nothing is skipped once they are back')
+    # a patch file that is there but broken is an error, never a skipped page
+    with tempfile.TemporaryDirectory() as td:
+        open(os.path.join(td, 'newspaper_patch_broken.py'), 'w').write('import no_such_module_here\n')
+        sys.path.insert(0, td)
+        try:
+            N.missing_patches({'patches': ('newspaper_patch_broken',)})
+        except ModuleNotFoundError as e:
+            check(e.name == 'no_such_module_here', 'a broken patch file raises its own error')
+        else:
+            raise AssertionError('a broken patch file was taken for a missing one')
+        finally:
+            sys.path.remove(td)
 
 
 def others(dump, fan_up, idl):

@@ -13,6 +13,14 @@ lines went back to the fan text in 1.5.2 and twelve description rows in 1.6.0, s
 98.4%; see the 1.5.0 entry for why the counting changed. The remainder stays in the AAI2
 fan translation; the README says exactly why, and which parts.
 
+## The 1.11.6 programs, rebuilt (2026-12-23)
+
+The 1.11.5 and 1.11.6 programs could not finish a normal build. Step 7i stopped with `patch newspaper_patch_2 is not available`, because `tools/newspaper_patch_2.py` and `newspaper_patch_20.py` are kept out of the repository and CI builds from the repository. `--selftest` passed all the same. The xdelta was made from a tree that has the files, so it was never affected.
+
+Now a page whose patch file is missing keeps the fan's picture, whole (`item_pics.skipped_newspapers`): `jpn/upcut_local.bin` entries 2 and 20. The build says so at the end, `--selftest` says so too, and `--verify` knows a second reference for that ROM: 50547616 bytes, sha256 08ccb5dcf0c9a706f7f414d8406a856c205c44105d822e743d3d4ba2e13f6025. With the files present the output is still 14d2fe82645442bab8e013fe863381e3affd1acb4c4d90158fec886d64f77aed.
+
+Also fixed: the build works in a `.building.nds` file and renames it at the end, so a failed build leaves no half-built ROM; the check that the output isn't the fan ROM compares the files instead of the spelling of their names (`base.nds` and `BASE.nds` are one file on Windows); and a folder name with square brackets no longer hides the Collection or the fan ROM.
+
 ## v1.11.6: the Gourd Lake location card no longer opens an empty box (issue 6)
 
 Reported by briskydisky on GitHub issue 6: in Episode 1, after the first Logic connection, the "Begin Investigation" banner on the top screen stopped halfway, two pieces of lettering stuck at the edges, until A was pressed. Cause: spt entry 4, string 4 (the Gourd Lake / Lakeside Stage card) carried an extra `{E102}{E107 3}` straight after the card's own `{E101 FFFF}` opener, which is an empty message box waiting for A. The raw Capcom string has no `{E102}` there: `{E101<FFFF><3F>}{E20D}{E107<2>}{E041}Gourd Lake - Lakeside Stage{E040}{E107<2>}{E229}{E102}`.

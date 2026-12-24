@@ -82,11 +82,16 @@ money. Every release ships a `SHA256SUMS` file, the binaries are built in public
   screen with no explanation. `--any-rom` overrides it, but expect the black screen.
 - **It refuses to overwrite its own input**, which is easy to do by accident once a
   previous output is sitting next to the fan ROM.
+- **An unfinished ROM never gets the output name.** The build works in a file ending in
+  `.building.nds` next to the output and renames it at the very end, so a build that stops
+  halfway leaves nothing that looks playable, and an earlier good ROM stays as it was.
 
 #### Checking a build
 
 `gk2port --verify` hashes a built ROM and checks it against the version's published
-reference. A MATCH means it is the genuine, unmodified output of the tool, so you can
+references. There are two: the patched ROM, and the ROM the program builds, which keeps the
+fan translation's version of two newspaper pictures (see the README). A MATCH with either
+means it is genuine and unmodified, so you can
 trust a ROM without trusting whoever built it. Pass a path to check a specific file:
 `gk2port --verify "path\to\rom.nds"`. Something going wrong? See
 [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
@@ -605,9 +610,9 @@ Pillow, numpy) because the build checks the sha256 of every Collection texture i
 by running the tools on your own files: `tools/coverage.py` computes the coverage table,
 and the format work behind it (20,516 of 26,172 newlines, 54 of 429 relaid entries) is
 grounded in measurements over the real files rather than in anyone's recollection.
-`--verify` hashes a finished build against the release's published reference, so a ROM can
-be trusted without trusting whoever built it, and the published binary has been confirmed
-to reproduce that hash byte-for-byte.
+`--verify` hashes a finished build against the release's two published references, one for the
+patched ROM and one for a ROM the program builds, so a ROM can be trusted without trusting
+whoever built it.
 
 The 18 audits in [`audits/`](audits) guard the structural failure classes, and **each one
 but `audit_typography.py`, which checks a shape rather than a fault, is tested against a deliberately corrupted input**. `audits/audit_fixtures.py`

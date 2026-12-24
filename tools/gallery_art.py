@@ -44,7 +44,7 @@ def required(dumpdir):
 def extract(bdir, dumpdir):
     """Save the English leaflet texture into dump/title/gallery/ (upright as UnityPy returns it). Raises SystemExit if the bundle or the
     texture is missing, as the other extractors do."""
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
             if os.path.basename(p).lower().startswith(BUNDLE_PREFIX)
             and '_trial' not in os.path.basename(p).lower() and '_classic' not in os.path.basename(p).lower()]
     if not hits:

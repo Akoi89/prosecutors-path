@@ -236,7 +236,7 @@ def extract(bdir, dumpdir):
     """Save the atlas parts the groups read (English textures, oriented, RGBA) under dump/title/props/bust/."""
     import UnityPy
     names = {a + '_eng' for a, _o, _b in wanted()}
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle')) if os.path.basename(p).lower().startswith(BUNDLE)]
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle')) if os.path.basename(p).lower().startswith(BUNDLE)]
     if not hits:
         raise SystemExit('props_bust: no bundle starting with %r in %s' % (BUNDLE, bdir))
     env = UnityPy.load(hits[0])
@@ -262,7 +262,7 @@ def extract(bdir, dumpdir):
         Image.fromarray(canvas, 'RGBA').save(os.path.join(out, crop_name(a, o, box)))
     # the portrait icon texture, turned the right way up
     inames = {v[1] + '_eng' for v in ICONS.values()}
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle')) if os.path.basename(p).lower().startswith(ICON_BUNDLE)]
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle')) if os.path.basename(p).lower().startswith(ICON_BUNDLE)]
     if not hits:
         raise SystemExit('props_bust: no bundle starting with %r in %s' % (ICON_BUNDLE, bdir))
     env = UnityPy.load(hits[0])

@@ -39,6 +39,9 @@ ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # NOTE this hash is VERSION-SPECIFIC: title_assets paints 'v' + VERSION onto the
 # title screen, so bumping VERSION alone changes the ROM. Move both together.
 REFERENCE_ROM_SHA256 = '14d2fe82645442bab8e013fe863381e3affd1acb4c4d90158fec886d64f77aed'
+# The same ROM with two newspaper pictures left as the fan's. Their patch files (tools/newspaper_patch_*.py) are not in the
+# public repository, so this is what a released program or a clone builds. Move it together with the one above.
+REFERENCE_ROM_PUBLIC_SHA256 = '08ccb5dcf0c9a706f7f414d8406a856c205c44105d822e743d3d4ba2e13f6025'
 
 # Bundle name prefixes -> where their TextAssets go. Addressables appends a content
 # hash to every bundle, so these must be matched by prefix, never by full name.
@@ -61,7 +64,7 @@ LOC_BUNDLES = {
 def find_bundle_dir(root):
     """Accept the game folder, the StreamingAssets/aa folder, or the platform folder."""
     for pat in ('**/StreamingAssets/aa/*/*.bundle', '*/*.bundle', '*.bundle'):
-        hits = glob.glob(os.path.join(root, pat), recursive=True)
+        hits = glob.glob(os.path.join(glob.escape(root), pat), recursive=True)
         if hits:
             return os.path.dirname(hits[0])
     return None
@@ -81,7 +84,7 @@ def extract_scripts(bdir, dumpdir):
     import UnityPy
     total = 0
     for prefix, sub in SCRIPT_BUNDLES.items():
-        hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+        hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
                 if os.path.basename(p).startswith(prefix)]
         if not hits:
             raise SystemExit('could not find a bundle starting with %r in %s' % (prefix, bdir))
@@ -109,7 +112,7 @@ def extract_loc_keys(bdir, dumpdir):
     import UnityPy
     out = {}
     for pat in ('localization-assets-shared*.bundle', 'localization-string-tables-english(en)*.bundle'):
-        for b in glob.glob(os.path.join(bdir, pat)):
+        for b in glob.glob(os.path.join(glob.escape(bdir), pat)):
             env = UnityPy.load(b)
             for o in env.objects:
                 if o.type.name != 'MonoBehaviour':
@@ -131,7 +134,7 @@ def extract_loc(bdir, dumpdir):
     for outname, prefixes in LOC_BUNDLES.items():
         merged = {}
         for prefix in prefixes:
-            hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+            hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
                     if os.path.basename(p).startswith(prefix)]
             if not hits:
                 continue
@@ -244,6 +247,11 @@ def selftest():
     _bad = dstext.selfcheck_hyphen_newlines()
     ok &= not _bad
     print('  dstext hyphen newlines            %s' % ('ok' if not _bad else 'FAILED: ' + '; '.join(_bad)))
+    # not a failure: the released programs never have these two files, and the build leaves those pictures alone
+    import item_pics
+    _skip = item_pics.skipped_newspapers()
+    print('  newspaper patches                %s' % ('ok' if not _skip else 'not in this build, %d picture%s will stay the fan\'s'
+                                                     % (len(_skip), '' if len(_skip) == 1 else 's')))
     print('\nselftest %s' % ('passed' if ok else 'FAILED'))
     return 0 if ok else 1
 
@@ -357,6 +365,7 @@ def verify(path):
     # must mean "relative to where the user ran this", nothing else.
     path = os.path.abspath(path) if path else os.path.join(work(), inject.DEFAULT_OUT)
     print('gk2port %s  reference ROM %s' % (VERSION, REFERENCE_ROM_SHA256))
+    print('gk2port %s  built by this program %s' % (VERSION, REFERENCE_ROM_PUBLIC_SHA256))
     if not os.path.exists(path):
         print('\nno ROM at %s' % path)
         print('Build one first, or pass the path: gk2port --verify "your.nds"')
@@ -366,6 +375,11 @@ def verify(path):
     print('  sha256 %s' % h)
     if h == REFERENCE_ROM_SHA256:
         print('\nMATCH - this is the genuine gk2port %s output.' % VERSION)
+        return 0
+    if h == REFERENCE_ROM_PUBLIC_SHA256:
+        print('\nMATCH - this is the genuine gk2port %s output, as the program builds it.' % VERSION)
+        print('It differs from the patched ROM in two newspaper pictures, which stay the')
+        print('fan translation\'s. Everything else is the same.')
         return 0
     print('\nNO MATCH. This ROM is not the reference %s output. Either it was built' % VERSION)
     print('by a different version, edited after building, or built on the wrong base.')
@@ -456,6 +470,13 @@ def main(argv=None):
     if a.out:
         a.out = os.path.abspath(a.out)
 
+    import inject
+    out_path = a.out or os.path.join(work(), inject.DEFAULT_OUT)
+    if os.path.isdir(out_path):
+        raise SystemExit('the output is a folder, please add a file name ending in .nds: %s' % out_path)
+    if inject.same_file(a.fan_rom, out_path):
+        raise SystemExit('the output would overwrite the input ROM: %s' % out_path)
+
     ok, why = locate.check_fan_rom(a.fan_rom)
     if ok:
         print('fan ROM verified: AAI2 Final v2', flush=True)
@@ -506,12 +527,43 @@ def main(argv=None):
                              % (dumpdir, ', '.join(missing)))
         print('[--skip-extract] reusing', dumpdir, flush=True)
 
+    # Everything is written under a temporary name and only a finished ROM gets the real one, so a build that stops
+    # halfway leaves no half-built ROM behind and an earlier good one is not touched. The split manifest is named after the
+    # ROM (rowfold.py), so it is renamed with it.
+    part = os.path.splitext(out_path)[0] + '.building.nds'
+    if inject.same_file(a.fan_rom, part):
+        raise SystemExit('the fan ROM is named like the temporary file of this build, please rename it: %s' % part)
+    import rowfold
+    try:
+        build_rom(a, dumpdir, part, total)
+    except BaseException:
+        for p in (part, rowfold.manifest_path(part)):
+            if os.path.exists(p):
+                os.remove(p)
+        raise
+    try:
+        os.replace(part, out_path)
+        os.replace(rowfold.manifest_path(part), rowfold.manifest_path(out_path))
+    except OSError as e:
+        raise SystemExit('the ROM is finished, but %s could not be replaced (%s).\nIs it open in an emulator? '
+                         'The new ROM is at %s.' % (out_path, e.strerror, part))
+    import item_pics
+    skipped = item_pics.skipped_newspapers()
+    if skipped:
+        print('\n%s newspaper picture%s the fan translation\'s version, because the patch data for\n'
+              'them is not part of this program. Everything else is built as usual.'
+              % ({1: 'One', 2: 'Two'}.get(len(skipped), len(skipped)), ' keeps' if len(skipped) == 1 else 's keep'))
+    print('\nfinished: %s' % out_path, flush=True)
+    return 0
+
+
+def build_rom(a, dumpdir, out_path, total):
+    """Steps 4 to 6: inject into the fan ROM and finish the result at out_path."""
     step(4, total, 'Injecting\n')
     import inject
-    inject.main(a.fan_rom, a.out)
+    inject.main(a.fan_rom, out_path)
     step(5, total, 'Title screen, episode titles, Logic keyword cards, close-up text screens and voices')
     import title_assets, voices
-    out_path = a.out or os.path.join(work(), inject.DEFAULT_OUT)
     title_assets.apply(dumpdir, out_path, version=VERSION, any_rom=a.any_rom)
     # title_assets.apply is the last step that writes jpn/spt.bin (inject),
     # jpn/idlocal.bin and com/cutdata.bin; voices and compact only touch the
@@ -526,7 +578,6 @@ def main(argv=None):
     step(6, total, 'DS banner title')
     import banner
     banner.apply_file(out_path, any_rom=a.any_rom)
-    return 0
 
 
 def run():

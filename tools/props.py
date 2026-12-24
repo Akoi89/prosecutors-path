@@ -492,7 +492,7 @@ def extract(bdir, dumpdir):
     textures = {}
     for fam, nm in sorted(names.items()):
         pre = BUNDLES[fam]
-        hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+        hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
                 if os.path.basename(p).lower().startswith(pre)]
         if not hits:
             raise SystemExit('props: no bundle starting with %r in %s' % (pre, bdir))

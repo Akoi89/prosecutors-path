@@ -1477,6 +1477,14 @@ def eng_path(name, src):
 DEFAULT_OUT = os.path.join('out', 'GK2 (Official English, DS port).nds')
 
 
+def same_file(a, b):
+    """True if both paths name one file, whatever the case, link or short name they are written with."""
+    try:
+        return os.path.samefile(a, b)
+    except OSError:                      # one of them does not exist yet
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+
 def main(base=None, out=None):
     os.chdir(work())
     BASE = base or os.environ.get('GK2_ROM',
@@ -1485,7 +1493,7 @@ def main(base=None, out=None):
     # Injecting a ROM onto itself destroys the input halfway through and yields a
     # doubly-patched file. Easy to do by accident once a previous output is lying
     # around next to the fan ROM.
-    if os.path.abspath(BASE) == os.path.abspath(OUT):
+    if same_file(BASE, OUT):
         raise SystemExit('the output would overwrite the input ROM: %s' % OUT)
     # The dialogue font's real advances, out of the arm9 in the player's own ROM.
     # Done here, once, before anything is converted: the widgets that wrap with

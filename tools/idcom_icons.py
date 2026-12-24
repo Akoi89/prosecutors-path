@@ -199,7 +199,7 @@ def required(dumpdir):
 
 
 def _bundle(bdir, prefix):
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
             if os.path.basename(p).lower().startswith(prefix)]
     if not hits:
         raise SystemExit('idcom icons: no bundle starting with %r in %s' % (prefix, bdir))

@@ -77,7 +77,7 @@ def required(dumpdir):
 def extract(bdir, dumpdir):
     """Save the fourteen city-map textures of the Collection (gk2_upcutlocal bundle: cut04_010 and cut04_03e, seven languages each) as RGB PNGs under
     dump/title/bigg_map/. Raises SystemExit if the bundle or a texture is missing."""
-    hits = [p for p in glob.glob(os.path.join(bdir, '*.bundle'))
+    hits = [p for p in glob.glob(os.path.join(glob.escape(bdir), '*.bundle'))
             if os.path.basename(p).lower().startswith(BUNDLE_PREFIX)
             and '_classic' not in os.path.basename(p).lower() and '_trial' not in os.path.basename(p).lower()]
     if not hits:
