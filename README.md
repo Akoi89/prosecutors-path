@@ -94,7 +94,7 @@ list it falls on, send it anyway.
 Two ways in, and `--verify` confirms the result of either. They end at the same ROM apart from two
 newspaper pictures, explained under the build steps below.
 
-**Updating, or coming from the fan translation?** Finish the chapter you're in on your old ROM before you switch. If you've already switched partway through a chapter, choose "From chapter start", not "From save point". The save remembers its place in the old script, and the game can get stuck there on the new one. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
+**Updating, or coming from the fan translation?** Keep a copy of your save file first. If you're partway through a chapter, choose "From chapter start" after you update. It restarts that chapter. The save remembers its place in the old script, and from the save point the game can get stuck, even if you've saved again since. Only use "From save point" if you started or restarted the chapter on 1.11.6, or on 1.11.3 to 1.11.5 and Continue doesn't show "Turnabout Trigger, Beginning". You can finish the chapter before you update instead, but only if you started it on 1.11.2 to 1.11.5 or the fan translation. Older versions always freeze in some chapters. See [TROUBLESHOOTING.md](TROUBLESHOOTING.md).
 
 **Apply the patch** if you have the fan ROM and want it done in seconds:
 
