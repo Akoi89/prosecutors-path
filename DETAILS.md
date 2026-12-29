@@ -1,7 +1,7 @@
 # Prosecutor's Path: the detail
 
-Everything the README used to carry inline. Nothing here has been reworded; the figures
-and their sources are exactly as they were.
+The longer version of what the [README](README.md) says: building it, what is and is not
+Capcom's, how the text is counted, and how it was made.
 
 
 ---
@@ -90,7 +90,7 @@ money. Every release ships a `SHA256SUMS` file, the binaries are built in public
 
 `gk2port --verify` hashes a built ROM and checks it against the version's published
 references. There are two: the patched ROM, and the ROM the program builds, which keeps the
-fan translation's version of two newspaper pictures (see the README). A MATCH with either
+fan translation's version of two newspaper pictures (see [INSTALL.md](INSTALL.md#building-it-yourself)). A MATCH with either
 means it is genuine and unmodified, so you can
 trust a ROM without trusting whoever built it. Pass a path to check a specific file:
 `gk2port --verify "path\to\rom.nds"`. Something going wrong? See
@@ -118,7 +118,7 @@ gk2port-windows-x64.exe --fan-rom "GK2 (AAI2 Final v2).nds" --skip-extract
 The wizard notices this by itself: if `dump/` is already there and the Collection isn't
 installed any more, it says so and carries on.
 
-That needs the fan ROM and `dump/` (about 187 MB, 186,956,489 bytes by `du -sb`: the script
+That needs the fan ROM and `dump/` (about 160 MB: the script
 dumps plus the title assets and voice clips pulled from the Collection) and nothing else. Verified byte-identical to
 a full run.
 
@@ -179,7 +179,7 @@ Measured on the 1.11.0 release ROM (sha256 fccfb88e9943c11dc7f9a00ab7c61d471c050
 
 **The text the game can actually show (1.11.0, static analysis).** The 99.4% above counts every string stored in the ROM. Most of what is left over is never displayed: Japanese placeholder strings in the Mind Chess banks and lines that nothing in the game's code points to. Counting only the rows that a chain of script and code references can reach from a place the game starts, Capcom's share is 99.813% (conservative, rows that might be reachable count as shown) and 99.857% (rows proven reachable only). One code path could not be fully traced, so only "about 99.8%" is quoted publicly. Distrusting even the arguments that are displayed only gives 99.709%. This comes from reading the code, not from a playthrough.
 
-**The counting changed in 1.11.0, slightly.** A fan row that already reads exactly as Capcom's wording now counts as Capcom's (10 rows, 195 units; the total is 99.4% with or without it), and 29 rows I wrote in Capcom's style, where Capcom had nothing that fit, are reported on their own line (1,783 fan units replaced) and counted as neither. Rows the build splits to fit the engine's load buffer are folded back into their original rows before comparing, so the split does not affect the count. 1.10.0 measured 98.8%.
+**The counting changed in 1.11.0, slightly.** A fan row that already reads exactly as Capcom's wording now counts as Capcom's (10 rows, 195 units; the total is 99.4% with or without it), and 29 rows written for this port in Capcom's style, where Capcom had nothing that fit, are reported on their own line (1,783 fan units replaced) and counted as neither. Rows the build splits to fit the engine's load buffer are folded back into their original rows before comparing, so the split does not affect the count. 1.10.0 measured 98.8%.
 
 **The counting changed in 1.5.0.** Every release from v1.4.0 to v1.4.4 quoted 96.5%, and the
 ROM did not get worse when that figure dropped; the counting got stricter. `tools/coverage.py` used to call a string official
@@ -194,7 +194,7 @@ which is what it is. Measured this way v1.4.4 was 93.8%, not 96.5%.
 Two figures in this file have been wrong before, both remembered rather than measured;
 this third one was measured, by a rule that had quietly stopped meaning what it said.
 Every number in this table is what `tools/coverage.py` printed for the ROM whose hash
-`--verify` checks. If you build it yourself and get different numbers, the README is the
+`--verify` checks. If you build it yourself and get different numbers, this page is the
 thing that is wrong.
 
 The counting is `tools/coverage.py`: character units (everything that is not a control
@@ -410,12 +410,15 @@ interaction sits throughout the game. Worth stating plainly, because the first
 announcement of this fix got it wrong: these are *not* concentrated in Episode 1's
 tutorial opening. Episode 1 is where one of them happened to lock the game.
 
-`rig`-side, `audit_cmdloss.py` answers the obvious follow-up (*is another command being
-dropped the same way?*) by computing, for every control code, how often the fan string
-carries it against how often mine drops it. A ratio near 1.0 means the official script
-essentially never has that code, which is the signature of DS-only content. The highest
-ratio in the current build is 0.28, on a formatting code the official script uses 62,000
-times. Nothing is hiding.
+`audit_cmdloss.py` answers the obvious follow-up (*is another command being dropped the
+same way?*) by comparing the strings' commands and arguments with the fan's. A difference
+passes only when that string is listed in `audits/accepted_cmdloss.py` with a reason that covers
+every code added or taken out. It doesn't compare every command: nine layout and pacing codes
+(`E050 E081 E101 E102 E104 E106 E107 E108 E20D`) are left out of that comparison. Of those it only
+holds `E107` to 10 or less and `E108` to 360 or less, and the number of `E104` and `E20D` per
+string to the fan's or to a listed pair; speakers and box ends are `audit_boxes.py`'s. Argument
+positions that `audit_indexargs.py` owns are left to it, including the walk, camera and position
+values the build takes from the fan (`E111 E133 E13C E13D E13F E140 E142`).
 
 ---
 
@@ -502,7 +505,7 @@ same thing:
 
 No font, audio or title artwork ships with the tool; like the script, all of it comes out
 of the player's own install. The one set of pictures that does ship is the six close-up
-artworks described under [Legal](#legal). `tools/ncer.py` is the cell-bank reader that made the sprite work
+artworks described under [Legal](README.md#legal). `tools/ncer.py` is the cell-bank reader that made the sprite work
 possible, and `tools/title_art.py` exports the pieces for inspection.
 
 The game's title screen therefore reads *Prosecutor's Gambit*, Capcom's title, while this
@@ -522,28 +525,34 @@ python audits/audit_boxes.py            # did any string lose a message box?
 python audits/audit_fixtures.py         # prove the audits can actually fail
 ```
 
+Each of those scripts except `audit_item_pics.py` and `audit_fixtures.py` exits 0 when clean, 1 when something is wrong (each fault on a `BAD` line naming
+the entry) and 2 when it could not run or compared too little to mean anything. The second
+argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_linewidth.py` takes it as `--fan-rom`;
+`romdiff.py` compares two ROMs).
+
 | | |
 |---|---|
-| `audits/audit_boxes.py` | Any string with fewer message boxes than the fan's (the v1.4.2 hang) |
+| `audits/audit_boxes.py` | Any string with fewer message boxes than the fan's (the v1.4.2 hang), a box with no text, more than three rows or only one to three characters that the fan does not have, or speaker plates that are not the fan's one for one. Exempt: the card banks 395 and 432 from the three-row and short-box limits (a card is held to the fan's tallest card of its bank), and the rows listed in the audit (`ACCEPTED_SPEAKERS`, `ACCEPTED_SHORT`) |
 | `audits/audit_empty.py` | Strings emptied of text that the fan ROM had |
 | `audits/audit_arity.py` | Control-code arguments corrupted into text (the v1.3.3 hang) |
-| `audits/audit_cmdloss.py` | Is another DS-only engine command being dropped? (the v1.4.3 hang) |
+| `audits/audit_cmdloss.py` | A command or argument that differs from the fan's in a string not on the accepted list (the v1.4.3 hang), an accepted reason that doesn't cover its codes, a listed row that no longer differs, a text speed or pause out of range, or a changed count of `E104` / `E20D` (see above for what it leaves out) |
 | `audits/audit_widgets.py` | Option lines wider than the fan ever proved that widget can draw |
 | `audits/audit_titles.py` | Every redrawn card keyed off the right source title |
 | `audits/audit_hint.py` | Any SPT buffer hint too small for its own data |
 | `audits/audit_tails.py` | A command argument the fan ROM stores past a string's declared end, zeroed by the rebuild (the 1.8.4 Episode 3 talk fix) |
-| `audits/audit_choicearg.py` | A choice-menu {E187} argument that cannot resolve on the DS: a strip id past the DS's own block, or a target string index skewed against the fan (the Ep2 DS[58] frozen-prompt defect) |
-| `audits/audit_indexargs.py` | Any string-index argument, other than {E187}/{E081}, that no longer points at the fan's string (the Case 2 and Case 4 rebuttal freezes) |
+| `audits/audit_choicearg.py` | A choice-menu {E187} argument that cannot resolve on the DS (the strip is looked up in the ROM's own arm9 table) or differs from the fan's, and a strip lettered with other words than the Japanese row asks for (the Ep2 DS[58] frozen-prompt defect) |
+| `audits/audit_indexargs.py` | Any string-index argument ({E187} and {E081} included), presented-item id, staff-roll page or DS screen value (`DS_VALUE_ARGS`: the map list and the walk, camera and position operands) that differs from the fan's, or a different number of those commands in a string (the Case 2 and Case 4 rebuttal freezes); one accepted row, held to its exact values |
 | `audits/audit_staging.py` | A string's camera, character-position or pose command sequence that no longer matches the fan's, in the same message box (the Case 2 camera fault) |
 | `audits/audit_dangling_wait.py` | A wait on a character ({E14B}) that the string never places and the fan's own string does not wait on either (the Case 3 freeze) |
 | `audits/audit_centring.py` | A centred row ({E20D}) whose engine offset, (240 minus its width) halved, is 0 or 10, a row wider than the line, or a static {E050 0} or {E050 10}: 0x0A is a newline and draws the row flush left, 0x0000 ends the text (the 1.11.3 title and cooking-show defects) |
 | `audits/audit_hotspots.py` | Whether the tap rectangle for Case 4's "point at the burn mark" prompt still covers those words and nothing else; for the nine picture prompts with a local image, whether image and rectangle still equal the fan's, except that an image the port re-letters on purpose (the fixed `RELETTERED` table of boxes in the audit) may differ only inside its boxes, and its palette entry and rectangle not at all |
-| `audits/audit_zeros.py` | A 0x0000 unit in text position that the fan ROM didn't already ship there, which ends the DS engine's string read early |
+| `audits/audit_zeros.py` | A 0x0000 unit in text position that the fan ROM didn't already ship there, which ends the DS engine's string read early, and more 0xFFFF, kana or kanji units in a string than the fan's has (U+30A7, the fan font's e-grave, aside) |
 | `audits/audit_plates.py` | Reads the 59 dialogue nameplates back out of a ROM: ink on the bar's border, a margin below the fan's smallest or lopsided beyond the fan's, letters that touch or split, a word gap below 3 without a listed exception (`plates.THIN_EXCEPTIONS`), and any pixel a redraw may not change; `--selftest` feeds it broken plates and requires each to be caught |
 | `audits/audit_item_pics.py` | For each picture `item_pics.py` re-letters (48 on the 1.11.5 tree): a changed pixel outside the box it declares, the fan's old lettering still present (normalised correlation of the box), or a palette that is not the fan's; the same check on the fan ROM must flag every picture, so a detector that stops detecting is noticed |
-| `audits/audit_fixtures.py` | Breaks a copy of your build twenty-three ways across sixteen scripts (the fifteen audits that have a fixture, and the line-width measurement; audit_centring gets three; audit_choicearg two, one per fault class; audit_indexargs two; audit_staging three; audit_widgets two), and checks each one notices |
-| `audits/audit_typography.py` | Not a width check, a SHAPE check: a spurious space, a line opening with a comma, empty brackets, a stray blank line. None of those make a line too wide, which is how the v1.9.0 development build put a space after 144 re-opened brackets and survived a full review. Comparative against an older ROM, since several of these quirks predate this port; `--selftest` proves it can fail against eight broken fixtures |
-| `audits/measure_linewidth.py` | Not an audit, a measurement: how many dialogue lines are wider than the 240px box, using the font's real advances. Its scope is pinned in its docstring because four differently scoped walkers gave four different line totals while agreeing exactly on the over-budget count, so any figure taken from it is quoted with its command |
+| `audits/audit_fixtures.py` | Breaks a copy of your build thirty-two ways across sixteen scripts (the fifteen audits that have a fixture, and the line-width measurement) and checks each one notices; five more runs check that an audit refuses to pass (the fan ROM given as the build, a cut ROM, a comparison of a build with itself, a script with most lines gone) |
+| `audits/audit_typography.py` | Not a width check, a SHAPE check: a spurious space, a line opening with a comma, empty brackets, a stray blank line. None of those make a line too wide, which is how the v1.9.0 development build put a space after 144 re-opened brackets and survived a full review. Compares with the fan's script by default, or with an older ROM you name, since several of these quirks predate this port; it refuses a baseline identical to the build; `--selftest` proves it can fail against eight broken fixtures |
+| `audits/measure_linewidth.py` | Dialogue lines wider than the 240px box, using the font's real advances; exit 1 when there is one. A line also ends where the screen fades between two cards. Its scope is pinned in its docstring because four differently scoped walkers gave four different line totals while agreeing exactly on the over-budget count, so any figure taken from it is quoted with its command. Exit 2 if fewer lines are drawn than the fan script draws |
+| `audits/romdiff.py` | Which files differ between two ROMs; exit 1 when arm9, arm7 or any overlay differs, exit 2 for a cut ROM or a second ROM that holds the fan script |
 | `spt.py` | SPT container parser, both variants, with offset-scale detection |
 | `build_spt.py` | SPT writer |
 | `dstext.py` | Text conversion: fullwidth mapping, pixel wrapping, page breaks, control-code arity; since 1.11.1 it also drops Capcom's line breaks inside long screams and lays those boxes out as even rows |
@@ -560,7 +569,7 @@ python audits/audit_fixtures.py         # prove the audits can actually fail
 | `plates.py` | Redraws the nameplate and title-card graphics in the fan's own pixel font; since 1.11.1 it also draws the "Promise Notebook" strip, whose fan original is still Japanese, guarded by the strip's own pixels (`RETAIL_JAPANESE`) |
 | `choice_strips.py` | Sets Capcom's option text on the 297 choice/topic button plates; `select_strips.json` is the plate→string pairing |
 | `txtcut.py` | Renders Capcom's close-up text screens (reports, letters, notes) into the 39 full-screen images the fan drew, in the fan's own pixel face harvested into `txtcut_font.json`; `txtcut_condensed.json` holds the six reviewed edits |
-| `cg_names.py` | Re-letters the fan character names drawn into the room map and the two log tables with the official ones; `map_font.json` is the fan's small map face |
+| `cg_names.py` | Re-letters the names drawn into the contest venue's plan and the two keycard log tables with the official ones, and stops if one of the three isn't the fan's picture; `map_font.json` is the fan's small map face |
 | `cg_art.py` | Writes the six shipped close-up pictures in `cg_art_final/` (briefing diagrams, cake placards, TV logo, movie poster, magazine) into the ROM and derives the TV logo's 60 zoom frames from the TV picture; `cg_art_reg.json` holds the measured framing of each zoom frame inside Capcom's picture |
 | `bag_tex.py` | Puts Capcom's Rook and Knight into the security plan paper of the 3D purse model (texture `bag_01` in `jpn/modelitemlocal.bin`, 1.11.1): redraws only the changed letters inside a mask, keeps the texture's palette, tone and grain, and repacks the entry smaller than the fan's; `bag_tex_reg.json` is the measured fit between the close-up picture and the texture, and `bag_tex_register.py` (development only, needs scipy) is what measured it |
 | `room_names.py` | Re-letters the room names on the cake-contest map pieces (`jpn/cutobj_local.bin` entry 10, `jpn/idlocal.bin` 321, 324 and 327) with Capcom's Gusto's, Scone's, Tangaroa's and Frost's, in faces cut from the fan's own labels at build time; `TANGAROA_OPTION` picks the layout of the one name that does not fit its wedge (1.11.1) |
@@ -572,12 +581,13 @@ python audits/audit_fixtures.py         # prove the audits can actually fail
 | `bigg_ground.py` | The ground under a city-map label, derived at build time from Capcom's own map in seven languages (`dump/title/bigg_map/`, 14 PNG, sha256-guarded); refuses a picture that does not register |
 | `marker_letters.py` | Capcom's letters in the round character markers of the floor plans and maps (28 markers in 10 `cutobj_local` entries), matched by geometry to Capcom's sprite atlases (`dump/title/bigg_markers/`, 13 atlases and cell lists, sha256-guarded). Step 7e, after 7d. Buffer check l |
 | `city_labels.py` / `city_patches.py` | Capcom's wording on the other city-map labels, the cross-section room label, the 50th-floor strip and the highlight patches in `cutobj_local` 18. Step 7f, after 7d and 7e. Buffer check o |
-| `plan_labels.py` / `gallery_art.py` / `board_temps.py` | Capcom's wording on the map pieces (`idlocal` 282 to 349, `cutobj_local` 12; step 7g, after the room names and Bigg Building) and the plans of the prison, the detention center and Zodiac Hall (`upcut_local` 36 to 116; step 7h). `gallery_art.py` swaps the Zodiac Hall leaflet whole from Capcom's picture (`dump/title/gallery/`); `board_temps.py` corrects the temperatures on the information board. Buffer check p |
+| `plan_labels.py` / `gallery_art.py` / `board_temps.py` | Capcom's wording on the map pieces (`idlocal` 282 to 349, `cutobj_local` 12; step 7g, after the room names and Bigg Building) and the plans of the prison, the detention center, Zodiac Hall and the statue room (`upcut_local` 36 to 116 and 238; step 7h), with the yard highlight laid over the prison plan (`cutobj_local` 4). `gallery_art.py` swaps the Zodiac Hall leaflet whole from Capcom's picture (`dump/title/gallery/`); `board_temps.py` corrects the temperatures on the information board. Buffer check p |
 | `props.py` / `props_core.py` | Capcom's wording on signs painted into backgrounds (the prison motto, the Maximum Security plate, the circus banner, the cotton candy stand, the fence permit, the ship plaque): 19 pictures in `mapbg`, `logicbg`, `upcut` and `upcut_local`, from windows saved under `dump/title/props/`. Step 7k. Buffer check s |
 | `props_bust.py` | The nurse's cap (SAFETY [pill] FIRST) in `com/bustup.bin` 252 to 255 and 264 and her portrait icons `com/idcom.bin` 951 and 953. Step 7l, after every `idcom.bin` writer (7c and 7i, which may lay the file out again). Buffer check q |
 | `input_hashes.py` / `gfx_views.py` | The sha256 guards of the Bigg Building, marker and city label steps, and the raw-palette-index views of every graphic entry that the detector and the writers share |
 | `bigg_detect.py` / `plan_detect.py` / `props_detect.py` | Detectors, not on the build path: slide the fan's old lettering over a built ROM's pictures and report any that survive (the tower name; the old map-piece and plan wording; the old signs and cap). Each reads the fan's files and the retail Japanese ones (`dump/ds_fan` and `dump/ds_jp`, or `--fan-rom` and `--jp-dir` for `bigg_detect.py`). `bigg_render.py` writes before and after renders of the Bigg Building pictures |
-| `test_bufcheck.py` | Negative tests for every buffer check a to t: each feeds a mutated copy of the built files and requires the check to raise, naming the entry or reason the test expects. `python tools/test_bufcheck.py out/x.nds dump` |
+| `test_bufcheck.py` | Negative tests for every buffer check a to z (there is no r): each feeds a mutated copy of the built files and requires the check to raise, naming the entry or reason the test expects. `python tools/test_bufcheck.py out/x.nds dump` |
+| `test_build_guards.py` | No ROM needed: the listed-row passes of the build (`skipguard.py`, `sentence_breaks.py`, the wait fix and the save pad in `inject.py`) stop the build and name the row when it is not there, and the audits' list checks report an uncovered reason |
 | `test_bigg_ground.py` / `test_marker_letters.py` / `test_city_labels.py` | Planted-fault tests for those steps (a texture that does not register or is for another entry, a missing cell, a base ROM that is not the fan's, a face without a letter); each takes the fan ROM and the dump folder and builds its own input |
 | `test_plan_art.py` / `test_props.py` | The same for the map pieces, plans, leaflet and board, and for the signs and the cap (including the detector run on the fan's own containers, which it must flag everywhere); each takes a built ROM and the dump folder |
 | `build_map.py` / `map_ids.py` | Fuzzy n-gram matching of DS entries to Collection files |
@@ -606,7 +616,7 @@ Pillow, numpy) because the build checks the sha256 of every Collection texture i
 
 ## How this was built
 
-**Nothing here asks to be taken on trust.** Every figure in this README is reproducible
+**Nothing here asks to be taken on trust.** Every figure on this page is reproducible
 by running the tools on your own files: `tools/coverage.py` computes the coverage table,
 and the format work behind it (20,516 of 26,172 newlines, 54 of 429 relaid entries) is
 grounded in measurements over the real files rather than in anyone's recollection.
@@ -614,10 +624,12 @@ grounded in measurements over the real files rather than in anyone's recollectio
 patched ROM and one for a ROM the program builds, so a ROM can be trusted without trusting
 whoever built it.
 
-The 18 audits in [`audits/`](audits) guard the structural failure classes, and **each one
-but `audit_typography.py`, which checks a shape rather than a fault, is tested against a deliberately corrupted input**. `audits/audit_fixtures.py`
-breaks a copy of your build (or, for the title audit, of the fan artwork it reads) in exactly
-the way each one claims to detect and checks it notices, reporting the line that changed.
+The 19 audits in [`audits/`](audits) guard the structural failure classes, and **17 of them are tested
+against a deliberately corrupted input** (`audit_item_pics.py` and `audit_old_words.py` are not). `audits/audit_fixtures.py`
+breaks a copy of your build (or, for the title audit, of the fan artwork it reads) for fifteen of them in exactly
+the way each one claims to detect and checks it notices: exit 1 and a `BAD` line naming what
+was broken. A crash or merely different output does not count. `audit_plates.py` and
+`audit_typography.py` carry their own `--selftest` instead.
 Run it yourself; it never touches `out/` or `dump/`. One of those fixtures immediately
 exposed a defect class that had no audit at all, which is why `audit_boxes.py` exists.
 
@@ -640,8 +652,9 @@ The tooling was written with **LLM assistance**: Claude, driven through Claude C
 a series of sessions. That is stated plainly rather than buried, and so is the rest of the
 record, including the parts that do not flatter it.
 
-Every hang but one was found by **playing the game**, not by an offline check (the Case 4
-freeze fixed in 1.10.0 was found by searching for the cause of the Case 2 one). Three of
+Every hang but two was found by **playing the game**, not by an offline check (the Case 4
+freeze fixed in 1.10.0 was found by searching for the cause of the Case 2 one, and the stuck
+1.11.6 saves by comparing the scripts of the two versions). Three of
 them:
 
 - a mode launcher whose argument had been converted into a letter, because the
@@ -662,13 +675,13 @@ only works if someone reads the wall.
 
 So treat the guards as a record of what has actually gone wrong rather than proof that
 nothing else will, and treat the code as reviewable rather than authoritative. It is about
-34,000 lines across 94 modules, plus 19 audit scripts (the 18 audits and the harness that tests them), MIT licensed, and it ships as source precisely so you do
+43,000 lines across 113 modules, plus 20 audit scripts (the 19 audits and the harness that tests them), MIT licensed, and it ships as source precisely so you do
 not have to take any of the above on faith. Read it before you trust it with a ROM you
 care about, and recompute anything here that matters to you.
 
 That is also why [issue #1](../../issues/1) asks for players rather than for approval.
 Episodes 1, 3, 4 and 5 and the second half of Episode 2 have been finished by a tester,
-across several builds. The first half of Episode 2 hasn't been reported finished, and the automated rig has
+across several builds. JuanCraft_yt has played all of Episode 2 on 1.11.4. The automated rig has
 not finished an episode.
 
 ---
@@ -677,14 +690,15 @@ not finished an episode.
 
 Releases carry `Prosecutors-Path-X.Y.Z-fan-base.xdelta`, a delta from the AAI2 Final v2
 fan ROM to the built one. It deserves a plain description rather than a quiet link: that
-delta *is* Capcom's script. The localization is its payload, which is what makes it nearly 4 MB
+delta *is* Capcom's script. The localization is its payload, which is what makes it about 5.7 MB
 and what lets it produce the ported ROM without the Collection ever being installed.
 Earlier versions of this page argued against shipping one for exactly that reason. It
 ships anyway, so the trade is written down here instead of left implied.
 
 Three things that section got right and that still hold:
 
-- **The repository distributes nothing beyond the six pictures above.** No ROM, no
+- **The repository distributes no game data beyond six pictures and a few screenshots.** The
+  pictures are the close-ups in `tools/cg_art_final/`, with the lettering drawn into the art. No ROM, no
   script, no extracted text. The three `.json` files under `dump/` are integers and
   filenames; `dump/eng` is Capcom's text, and `dump/title` and `dump/voice` are their
   logo, fonts and audio. None of those are in this tree, patch or no patch.

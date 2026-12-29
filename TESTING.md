@@ -7,7 +7,7 @@ dialogue help most.
 ## Testing status
 
 Every release is verified structurally (every string audited against the fan layout,
-17 audits covering the defect classes that have shipped before) and exercised in
+19 audits covering the defect classes that have shipped before) and exercised in
 melonDS by a scripted rig. What that rig has actually executed, measured: all 25 chapter
 saves boot, load and advance; about 5,100 of the game's 41,706 message boxes have been
 displayed, weighted toward chapter openings and finales; and on the 1.5.0 candidate an
@@ -18,16 +18,29 @@ an episode or solved a rebuttal. The tester JPScaravino finished Episode 1 on
 v1.8.5, Episode 3 on v1.9.0 or v1.9.1, the second half of Episode 2 (from Gavèlle's
 rebuttal to the end) on the 1.10.0 candidate, and Episode 4 on the 1.11 test builds
 (started on the first, finished on the third, "works perfectly from start to finish").
-He played Episode 5 start to finish on 1.11.1, the first full Episode 5 report on any build.
+They played Episode 5 start to finish on 1.11.1, the first full Episode 5 report on any build.
 The first half of Episode 2 was not reported finished on any build until JuanCraft_yt played
 all of Episode 2 on 1.11.4 (below), and a lot of
-optional dialogue (wrong answers, side conversations) hasn't been played. Every hang a player actually hit was found by playing, not by audits. The one
-hang found another way is the Case 4 freeze fixed in 1.10.0, found by searching every
-scene for the cause of one a tester hit in Case 2, not by anyone hitting it. The Case 4
-crash fixed in 1.11.0, after talking to Lotta, was hit by the tester; his emulator save
+optional dialogue (wrong answers, side conversations) hasn't been played. Every hang a player actually hit was found by playing, not by audits. Two
+were found another way, not by anyone hitting them: the Case 4 freeze fixed in 1.10.0, found by
+searching every scene for the cause of one a tester hit in Case 2, and the stuck 1.11.6 saves
+fixed in 1.11.7, found by comparing the scripts of the two versions. The Case 4
+crash fixed in 1.11.0, after talking to Lotta, was hit by the tester; their emulator save
 state reproduced it, and the rig then replayed it and confirmed the fix.
 
-For 1.11.6, the change is one message box in Episode 1, right after the first Logic connection, and the build is otherwise the same as 1.11.5, apart from the version text on the title screen. Finished: I compared the script of every scene with 1.11.5's and only that one line differs (three control units removed), the game's own code is byte for byte the same, and the bufcheck test that no location card opens an empty box passes on all 1,515 cards. In the emulator, at that spot, the banner is gone after the fade without a button press and the location line is on screen, where 1.11.5 shows the stuck banner over an empty box.
+For 1.11.7, the changes are the saved places in Episode 1's first chapter, four answer buttons, leftover fan wording in pictures, character positions in a number of scenes, the order of the credits pages, a few profile ages, the "Commence" banner, some lines that started with a stray punctuation mark, and the build program. The game's own program code is byte for byte the fan ROM's.
+
+Seen on late 1.11.7 test builds in melonDS: the new version number on the title screen, the "Commence" banner both sliding in and at rest, one of the repaired punctuation lines, the "Presidential Plane" label on the Gourd Lake map, the four new answer buttons, the four changed profile pages, the changed close-up pictures and plans, and some pages of the staff roll (not watched to the end).
+
+I also played the scenes where characters' movements changed on 1.11.7, and nearly all of them on the fan ROM too, to compare. People stand, walk and leave the same way in both; only the words differ. That includes the guard and prisoner scene and the two scenes where a character vanished while still on screen in 1.11.6 and now leaves the way they do in the fan ROM. I got to almost all of this with test copies that jump straight to the scene or put the pictures up one after another, not by playing up to it, so the way into and out of those scenes is less well covered.
+
+Seen only on earlier test builds: a new game with a save and a reload, and the investigation banners.
+
+Old saves, played on a late 1.11.7 test build in melonDS: two 1.11.5 saves from Episode 1's first chapter, one of them a save that sticks on 1.11.6, loaded with "From save point" and both carried on past both of the places that used to stick, into Mind Chess. One of them, saved again on 1.11.6 while walking around, got past both spots too, two saves made on 1.11.6 loaded and played on, and "From chapter start" got out from the stuck save. I loaded nine more saves from Episodes 1 to 5 with "From save point", including two from the fan translation, one from 1.10.0 and one from 1.11.2 or older. All nine came back where they were made and didn't get stuck in the few minutes I played. That's one place per save, so "From chapter start" is still the safer choice for a chapter started on 1.11.2 or older. It worked for all five of the nine I tried it on. Two things come from reading the script and not from play: that 1.11.3 and 1.11.4 saves behave like 1.11.5 ones, since the script there is the same, and most of what I say about 1.11.2 and older. Those checks were on late test builds. The release differs from them only in one hidden code in front of the "Gourd Lake" caption, which takes up the same room, and, for the older of them, in where one line breaks in Episode 3. On the release itself I saw that caption centred again, and loaded two 1.11.5 saves from Episode 1's first chapter: I could walk around and talk in both.
+
+Not seen in a running game: the new answer buttons in their own questions, most of the small redrawn map pieces and title strips, a box label, a map marker and two Logic cards. The sounds are the same as in 1.11.6. I measured the voice clips from the ROM's own files, and most of the shouts are somewhat quieter than in the fan ROM. I haven't listened to them in the game on this build. On hardware, a late 1.11.7 test build ran in Episode 1 on a DSPico. That's where I saw the "Gourd Lake" caption sitting against the right edge, which is fixed in the release. I've checked the fix in an emulator, and 1.11.7 hasn't been tried on a DSi.
+
+For 1.11.6, the change is one message box in Episode 1, right after the first Logic connection, and the build is otherwise the same as 1.11.5, apart from the version text on the title screen. Finished: I compared the script of every scene with 1.11.5's and only that one line differs (three control units removed), the game's own code is byte for byte the same, and the bufcheck test that no location card opens an empty box passes on all 1,515 cards. In the emulator, at that spot, the banner is gone after the fade without a button press and the location line is on screen, where 1.11.5 shows the stuck banner over an empty box. One press of A then moves on to Gumshoe's next line.
 
 Not seen: the banner sliding in and out frame by frame, and nobody has booted 1.11.6 on a DSi or a DSPico. The reporter hasn't confirmed the fix yet.
 
@@ -40,7 +53,7 @@ menus, and the build is otherwise the same as 1.11.3, apart from the version tex
 screen. Finished: I looked at every button as a rendered picture, and measured that all 297 fit
 their box, the 17 changed ones included. JuanCraft_yt, who reported the bold look with a
 screenshot, looked at renders of the 17 new buttons ("significantly better"), then played all of
-Episode 2 on 1.11.4 and reported that everything works and looks good. He also said he
+Episode 2 on 1.11.4 and reported that everything works and looks good. They also said they
 finished Episode 3 and it worked, without saying which build.
 
 Not seen: I haven't checked each button in a running game, and nobody has booted 1.11.4 on a
@@ -129,11 +142,11 @@ produced, and by rendering each changed picture beside the fan's.
 
 On hardware, 1.4.4 booted and reached gameplay from a DSPico flashcart on a 3DS, and test
 builds of 1.11.0 booted into the first case on a DSi through TWiLight Menu++ and on a
-DSPico, and the 1.11.0 release build boots on both. For 1.11.1: The 1.11.1 release build boots on both as well. The 1.11.2 release build played the Episode 1 opening movie on both, and the 1.11.3 release build got past it and into play in Episode 1 on both. The 1.11.4 build
-hasn't been booted on hardware yet. Nothing deeper than the 1.11.3 result has been tried on real
-hardware, and no original DS has been tried at all.
+DSPico, and the 1.11.0 release build boots on both. For 1.11.1: The 1.11.1 release build boots on both as well. The 1.11.2 release build played the Episode 1 opening movie on both, and the 1.11.3 release build got past it and into play in Episode 1 on both. A late
+1.11.7 test build ran in Episode 1 on the DSPico. I haven't booted 1.11.4 to 1.11.6 there, I haven't tried anything deeper than the 1.11.3 result
+on hardware, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
 
-If the game ever hangs mid-scene, your save isn't damaged. Restart the chapter and open an issue saying where it happened. If you updated partway through that chapter, see TROUBLESHOOTING.md first. I tried two 1.11.5 saves from the first chapter of Episode 1 on 1.11.6 in the emulator, twice each: both got stuck with "From save point", and both play on 1.11.5. Issue #1 is the thread
+If the game ever hangs mid-scene, your save isn't damaged. Restart the chapter and open an issue saying where it happened. If you updated partway through that chapter, see TROUBLESHOOTING.md first. On 1.11.6, two 1.11.5 saves from the first chapter of Episode 1 got stuck with "From save point" in the emulator; both play on 1.11.5. 1.11.7 fixes that; what was played is above. Issue #1 is the thread
 for playtest reports.
 
 ## If you find something

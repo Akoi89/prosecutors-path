@@ -32,8 +32,8 @@ It accepts the game folder, the `StreamingAssets/aa` folder, or the platform fol
 inside it.
 
 **It ran once; can I delete the 7 GB Collection now?**
-Yes. `gk2port --fan-rom "…nds" --skip-extract` rebuilds forever from the ~55 MB `dump/`
-folder the first run left behind. The wizard does this automatically if it finds `dump/`
+Yes. `gk2port --fan-rom "…nds" --skip-extract` rebuilds forever from the `dump/`
+folder (about 160 MB) the first run left behind. The wizard does this automatically if it finds `dump/`
 and no Collection.
 
 **The window closes instantly (Windows)**
@@ -43,7 +43,7 @@ is intact.
 
 **"Build failed" partway through (1.11.5 or 1.11.6)**
 The first programs for those versions had a fault. Delete the unfinished ROM and
-download the program again from the 1.11.6 release page. The patch isn't affected.
+get the program from the latest release page. The patch isn't affected.
 
 **The patch fails to apply, or the patched ROM boots to a black screen**
 The source ROM was wrong. `xdelta3` needs the AAI2 Final v2 ROM exactly (hash above): a
@@ -61,13 +61,20 @@ version's two published hashes, one for the patched ROM and one for a ROM the pr
 MATCH with either means it is exactly this version's result, whoever built it.
 
 **The game gets stuck after I updated**
-Go back to the title screen, choose Continue, then "From chapter start" instead of "From save point". A save remembers its exact place in the script, and that place can move when a new version changes the text before it. The game may play on for a while first, then stop with an empty message box or a black top screen, and no button helps. I've seen it on 1.11.6 with 1.11.5 saves from the first chapter of Episode 1 ("Turnabout Trigger, Beginning"). From reading the script, a chapter you started or restarted on the fan translation or on 1.11.2 or older can have the same problem.
+On 1.11.6, get 1.11.7 first: it fixes the known spot. Then go back to the title screen, choose Continue, and pick by the rule below.
+
+Which choice to pick depends on the version you started or restarted your current chapter on, even if you've saved again on a newer one since. **1.11.3 or newer:** "From save point" should carry on. **1.11.2 or older, or the fan translation:** update, then choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters. If 1.11.7 ever gets stuck, "From chapter start" gets you out. Keep a copy of your save file before you update.
+
+**Already updated to 1.11.6 and saved again?** The same rule applies, so go by where you started or restarted the chapter. If that was 1.11.3 to 1.11.5, copy your save file, then load it on 1.11.7 with "From save point". I tried one save of this kind, made on 1.11.5 and saved again on 1.11.6 while walking around, and it carried on past both spots. If yours shows an empty box or a black top screen, or nothing happens where the story should move on, choose "From chapter start". In the stuck spot I tried on 1.11.6, START did nothing, so no save could be made there.
+
+A save remembers its exact place in the script, and that place can move when a new version changes the text before it. A save in the wrong place can play on for a while and then stop with an empty message box or a black top screen, and no button helps.
+
+What I've played, on a late 1.11.7 test build in an emulator: two 1.11.5 saves from Episode 1's first chapter, one of them a save that sticks on 1.11.6, loaded with "From save point" and both carried on past both of the places that used to stick, into Mind Chess. One of them, saved again on 1.11.6 while walking around, got past both spots too, two saves made on 1.11.6 loaded and played on, and "From chapter start" got out from the stuck save. Two things come from reading the script and not from play: that 1.11.3 and 1.11.4 saves behave like 1.11.5 ones, since the script there is the same, and most of what I say about 1.11.2 and older. I also loaded a few older saves, and they carried on for the few minutes I played.
 
 **A scene hangs mid-dialogue while playing**
 Your save is not damaged; the text is read-only data. Restart the chapter and please
 [open an issue](https://github.com/Akoi89/prosecutors-path/issues) with where it
-happened. The newly recovered scenes in Episodes 2/4/5 are the least play-tested; see
-the release notes.
+happened. Optional dialogue has been played the least; [TESTING.md](TESTING.md) has the details.
 
 **In-game issues inherited from the fan translation**
 The voice-command shout ("Objection!"/"Hold It!" into the mic) and the occasional empty
