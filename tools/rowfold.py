@@ -8,8 +8,9 @@
 # back into the original row and drops the appended row. Nothing else changes.
 #
 # The fold is driven by the split manifest the build writes next to the ROM,
-# <ROM path without .nds>.split_manifest.json. A ROM whose entries have more rows
-# than the fan's and no manifest is an error, never a silent skip.
+# <ROM path without .nds>.split_manifest.json. Every script entry of the fan's must be
+# there, parse, and have the fan's row count once folded: an entry that is missing,
+# empty, unreadable or a row short or long raises, never a silent skip.
 #
 # audit_hint deliberately does not use this: it checks the header hint against
 # the longest row the ENGINE will read, which is the split layout.
@@ -19,13 +20,13 @@ import struct
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-_REPO = os.path.dirname(_HERE)
 sys.path.insert(0, _HERE)
 from spt import all_strings, parse, tails as _tails   # noqa: E402
 from build_spt import build_ds, build_archive          # noqa: E402
+from paths import work                                  # noqa: E402
 
 CHAIN = 0xE081
-_FAN_SPT = os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'spt.bin')
+_FAN_SPT = work('dump', 'ds_fan', 'jpn', 'spt.bin')
 
 
 def manifest_path(rom_path):
@@ -111,22 +112,28 @@ def fold_spt(blob, rom_path, ref_blob=None):
     ents = _entries(blob)
     ref = _entries(ref_blob)
     changed = False
-    for i in sorted(ents):
-        e = ents[i]
-        if not e or e[:4] != b' TPS':
+    for i in sorted(ref):
+        r = ref[i]
+        if not r or r[:4] != b' TPS':
             continue
-        ncnt = struct.unpack_from('<H', e, 6)[0]
-        r = ref.get(i)
-        rn = struct.unpack_from('<H', r, 6)[0] if r and r[:4] == b' TPS' else None
-        if i in man:
-            ents[i] = _fold_entry(i, e, man[i])
-            if rn is not None and struct.unpack_from('<H', ents[i], 6)[0] != rn:
-                raise RuntimeError('entry %d: folded row count %d differs from the fan\'s %d'
-                                   % (i, struct.unpack_from('<H', ents[i], 6)[0], rn))
-            changed = True
-        elif rn is not None and ncnt > rn:
-            raise RuntimeError('entry %d has %d rows, the fan has %d, and there is no split '
-                               'manifest entry for it (looked for %s)' % (i, ncnt, rn, mp))
+        e = ents.get(i)
+        if not e or e[:4] != b' TPS':
+            raise RuntimeError('entry %d is missing, empty or not a script entry; the fan has one' % i)
+        rn = struct.unpack_from('<H', r, 6)[0]
+        try:
+            if i in man:
+                e = _fold_entry(i, e, man[i])
+                ents[i] = e
+                changed = True
+            ncnt = len(list(all_strings(e, True)))
+        except RuntimeError:
+            raise
+        except Exception as ex:
+            raise RuntimeError('entry %d does not parse (%s: %s)' % (i, type(ex).__name__, ex))
+        if ncnt != rn:
+            raise RuntimeError('entry %d has %d rows, the fan has %d%s'
+                               % (i, ncnt, rn, ' after folding' if i in man else
+                                  ', and there is no split manifest entry for it (looked for %s)' % mp))
     if not changed:
         return blob
     return build_archive(ents)      # all ids kept, empty entries included, so the entry count stays

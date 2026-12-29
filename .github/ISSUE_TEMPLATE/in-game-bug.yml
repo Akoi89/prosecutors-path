@@ -9,9 +9,8 @@ body:
         These are the bugs that matter most and the ones least likely to be found any
         other way - every freeze a player hit so far was found by playing, not by the tools.
 
-        Some lines are still the fan translation on purpose, about one character in
-        eighty. The README's "Already known" list says which parts. Send it anyway if
-        you are not sure; a fan-translated line that looks wrong is still worth reporting.
+        A few lines are still the fan translation on purpose, where Capcom has nothing
+        that fits. A line that looks wrong is worth reporting either way.
 
   - type: input
     id: where

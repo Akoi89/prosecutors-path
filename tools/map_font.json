@@ -1,5 +1,5 @@
 {
-"note": "Fan small map face harvested from the map/diagram close-ups (2026-09-04): 51 labels on entries 36, 100, 102, 208, 264. bits rows top-down, desc = rows below the baseline, adv = ink width + 1 unless measured; space 5. Drawn on the maps as ink with a 1 px orthogonal halo.",
+"note": "Fan small map face harvested from the map/diagram close-ups (2026-09-04): 51 labels on entries 36, 100, 102, 208, 264. The L is from Lift on entry 238 (the fan's own, added 2026-12-23). bits rows top-down, desc = rows below the baseline, adv = ink width + 1 unless measured; space 5. Drawn on the maps as ink with a 1 px orthogonal halo.",
 "space": 5,
 "font": {
 "G": {
@@ -458,6 +458,21 @@
 "10000",
 "10001",
 "01110"
+],
+"desc": 0,
+"w": 5,
+"h": 7,
+"adv": 6
+},
+"L": {
+"bits": [
+"10000",
+"10000",
+"10000",
+"10000",
+"10000",
+"10000",
+"11111"
 ],
 "desc": 0,
 "w": 5,

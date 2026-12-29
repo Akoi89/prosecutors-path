@@ -15,116 +15,68 @@ anywhere in the toolchain). Two different faults share that one root cause
     entry, because inject.py's {E081}-index rewrite (inject.py:217-232) does
     not do the same for {E187}'s second argument.
 
-Three checks per {E187} occurrence in the BUILT ROM, cheapest first:
-  1. 363 + strip_arg must be inside jpn/idlocal.bin and be a sprite bundle -
-     not one of the two palette entries (363, 533 - choice_strips.PALETTE_ENTRY)
-     and not out of range.
+Four checks per {E187} occurrence in the BUILT ROM:
+  1. the strip the operand names must be a sprite bundle in jpn/idlocal.bin.
+     The engine does not add 363 to the operand: it reads the strip from a
+     table in arm9 (0x02062418, 163 rows of 4 bytes, one per operand), so the operand is looked
+     up there, in the ROM's own arm9.
   2. target_string must be less than the entry's own string count.
-  3. wherever the fan string carries the same number of {E187}s, BOTH
-     arguments must equal the fan's - this is the one that actually catches
-     every one of the 12 known sites; 1-2 only catch the 7 whose bad id lands
-     outside the DS block or on the palette.
+  3. the string must carry as many {E187}s as the fan's, and BOTH arguments must
+     equal the fan's.
+  4. tools/select_strips.json letters each strip once, so the words painted on a
+     strip must be the words every row using it wants. The fan sometimes points
+     a button at another strip than the Japanese script does; there the strip's
+     Capcom text id must be the one of the JAPANESE row's strip.
 
-    python audits\\audit_choicearg.py
+    python audits\\audit_choicearg.py [built.nds [fan spt.bin or fan.nds]] [--strips select_strips.json]
+
+SCOPE - what this does NOT look at:
+  * Only {E187}; audit_indexargs.py covers the other index arguments.
+  * The classifier tells a sprite bundle from a palette by its first u32 (12,
+    measured) and the RLCN tag. It does not decode the picture: a strip that is
+    blank, damaged, or lettered with the wrong words under the right id is not
+    seen, nor are two strip pictures exchanged.
+  * Check 4 compares the fan against the Japanese script (dump/ds_jp). Where the
+    two agree, a wrong id in select_strips.json is not seen.
 """
 import os as _os
 import sys as _sys
 
-# Portable paths: the audits live in <repo>/audits and the toolchain in
-# <repo>/tools, so everything is found relative to this file rather than to any
-# one machine. The ROM is yours and is located the same way build.py does it.
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-# The fan spt.bin is the ground truth for both arguments (see check 3) and ships
-# in dump/ - the same file tools/inject.py itself opens at inject.py:312 - so no
-# raw fan ROM has to be found or hashed just to run this audit.
-def _default_fan_spt():
-    p = _os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'spt.bin')
-    if not _os.path.exists(p):
-        raise SystemExit('no fan spt.bin at %s - run a build (or --skip-extract) once '
-                         'first, or pass one as the second argument' % p)
-    return p
-
-
+import difflib
+import json
 import struct
 
-import spt
-import rowfold
-from dstext import ARGS
-from inject import file_id
-from choice_strips import Idlocal, PALETTE_ENTRY
-
-# SCOPE - what this does NOT look at:
-#   * Only {E187}. Other codes whose arguments are DS-specific indices are not
-#     checked here - the generalised table was left for a future audit
-#     (ROOTCAUSE.md section 4).
-#   * Check 3 only fires where the fan string carries the SAME number of
-#     {E187}s as the build's; a string whose count differs is left to checks 1-2 only.
-#   * The idlocal classifier tells a sprite bundle from a palette by its first
-#     u32 (12, measured) and the RLCN tag - it does not verify the bundle
-#     actually draws a real strip.
-#   * Measured on the shipped 1.8.5 ROM's 25 bad {E187} occurrences (the 12
-#     known sites): check 3 (the fan diff) catches all 25; check 1 (sprite vs
-#     palette) catches exactly 1 (DS[200], arg 170 -> idlocal 533); check 2
-#     (target range) catches 0 - every bad target is still a valid index into
-#     its own entry, just the WRONG one. Run without a fan spt (FAN_SPT_PATH
-#     missing), this audit would have caught almost none of them.
+import fontwidths                                             # noqa: E402
+from choice_strips import Idlocal, PALETTE_ENTRY              # noqa: E402
 
 CODE = 0xE187
+TABLE_RAM, TABLE_ROWS, RAM_BASE = 0x02062418, 163, 0x02000000
+FAN_E187 = 164                # floor: {E187}s in the fan script
 
-# Optional overrides, so a deliberately broken fixture can be audited without
-# touching out/ or dump/. See audits/audit_fixtures.py.
-OURS_ROM = _sys.argv[1] if len(_sys.argv) > 1 else _default_built()
-FAN_SPT_PATH = _sys.argv[2] if len(_sys.argv) > 2 else _default_fan_spt()
-
-
-def rs(rom, path):
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, path)
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
+# (entry) -> why the Japanese and fan answer lists do not line up one to one
+ACCEPTED_UNALIGNED = {
+    93: 'the Japanese entry keeps three answers of cut content that the fan and Capcom do not have',
+}
+# (fan strip, Japanese strip) -> why different text ids are right
+ACCEPTED_STRIPS = {}
 
 
-def entry(c, i):
-    o, s = struct.unpack_from('<II', c, i * 8)
-    return c[o:o + s] if s else b''
-
-
-def occurrences(u):
-    """[(strip_arg, target)] for every {E187} in unit list u, in order, walked
-    with arities so argument units are never mistaken for codes."""
-    out = []
-    i, n = 0, len(u)
-    while i < n:
-        v = u[i]
-        if 0xE000 <= v <= 0xF8FF:
-            if v == CODE and i + 2 < n:
-                out.append((u[i + 1], u[i + 2]))
-            i += 1 + ARGS.get(v, 0)
-        else:
-            i += 1
-    return out
+def strip_table(rom):
+    off, size = struct.unpack_from('<I', rom, 0x20)[0], struct.unpack_from('<I', rom, 0x2C)[0]
+    arm9 = fontwidths._blz_decode(rom[off:off + size])
+    start = TABLE_RAM - RAM_BASE
+    if arm9 is None or len(arm9) < start + 4 * TABLE_ROWS:
+        A.cannot('cannot read the answer strip table from arm9')
+    rows = [struct.unpack_from('<HH', arm9, start + 4 * k) for k in range(TABLE_ROWS)]
+    if any(r[1] != 0x6002 for r in rows):
+        A.cannot('arm9 at %08X does not hold the answer strip table' % TABLE_RAM)
+    return [r[0] for r in rows]          # indexed by the operand itself
 
 
 def strip_kind(idl, idx):
-    """'sprite' / 'palette' / 'out of range' / 'unrecognized', from the idlocal
-    container itself - not from tools/select_strips.json (a lettering map that
-    omits its own 'empty' rows and is not authoritative for what the engine
-    accepts) and not from the outside-the-repo inventory map."""
     if idx < 0 or idx >= idl.n:
         return 'out of range'
     if idx in (PALETTE_ENTRY['long'], PALETTE_ENTRY['short']):
@@ -137,61 +89,82 @@ def strip_kind(idl, idx):
     return 'unrecognized'
 
 
-ROM = open(OURS_ROM, 'rb').read()
-SPT = rowfold.fold_spt(rs(ROM, 'jpn/spt.bin'), OURS_ROM)
-IDL = Idlocal(rs(ROM, 'jpn/idlocal.bin'))
-FAN_SPT = open(FAN_SPT_PATH, 'rb').read()
+def answers(strings):
+    """[(string, operand, target)] for every {E187} of an entry, in order."""
+    return [(j, a[0], a[1] if len(a) > 1 else None)
+            for j, u in enumerate(strings) for _, v, a in A.commands(u) if v == CODE and a]
 
-n = struct.unpack_from('<I', SPT, 0)[0] // 8
-checked = bad_strip = bad_range = bad_vs_fan = 0
-hits = []
-for i in range(n):
-    e = entry(SPT, i)
-    if e[:4] != b' TPS':
-        continue
+
+def main():
+    argv = _sys.argv[1:]
+    strips = _os.path.join(A.REPO, 'tools', 'select_strips.json')
+    if '--strips' in argv:
+        k = argv.index('--strips')
+        if k + 1 >= len(argv):
+            A.cannot('--strips needs a file')
+        strips = argv[k + 1]
+        del argv[k:k + 2]
+    s = A.load(argv[0] if argv else None, argv[1] if len(argv) > 1 else None)
     try:
-        strs = [u for _, _, _, u in spt.all_strings(e, True)]
-    except Exception:
-        continue
-    fe = entry(FAN_SPT, i)
-    fan_strs = None
-    if fe[:4] == b' TPS':
-        try:
-            fan_strs = [u for _, _, _, u in spt.all_strings(fe, True)]
-        except Exception:
-            fan_strs = None
-    for j, u in enumerate(strs):
-        occ = occurrences(u)
-        if not occ:
-            continue
-        fan_occ = (occurrences(fan_strs[j]) if fan_strs is not None and j < len(fan_strs)
-                   else None)
-        for k, (strip, target) in enumerate(occ):
-            checked += 1
-            problems = []
-            kind = strip_kind(IDL, 363 + strip)
-            if kind != 'sprite':
-                bad_strip += 1
-                problems.append('strip 363+%d = idlocal %d (%s)' % (strip, 363 + strip, kind))
-            if target >= len(strs):
-                bad_range += 1
-                problems.append('target %d >= %d strings in entry' % (target, len(strs)))
-            if fan_occ is not None and len(fan_occ) == len(occ):
-                fstrip, ftarget = fan_occ[k]
-                if (strip, target) != (fstrip, ftarget):
-                    bad_vs_fan += 1
-                    problems.append('!= fan (strip=%d target=%d)' % (fstrip, ftarget))
-            if problems:
-                hits.append((i, j, strip, target, problems))
+        want = {int(k): v.get('twin') or v.get('id') for k, v in json.loads(A.read(strips).decode('utf-8'))['strips'].items()}
+    except (ValueError, KeyError, TypeError) as ex:
+        A.cannot('cannot read %s: %s' % (strips, ex))
+    idl = Idlocal(A.file_of(s.rom, 'jpn/idlocal.bin', s.path))
+    table = strip_table(s.rom)
+    strip_of = lambda op: table[op] if 1 <= op < len(table) else -1
+    jp = A.container(A.read(_os.path.join(A.REPO, 'dump', 'ds_jp', 'jpn', 'spt.bin')), 'Japanese spt.bin')
 
-print('{E187} occurrences checked: %d' % checked)
-print('  strip id not a real sprite bundle: %d' % bad_strip)
-print('  target string index out of range: %d' % bad_range)
-print('  differs from the fan (same {E187} count in the string): %d' % bad_vs_fan)
-print('BAD - {E187} sites that cannot resolve on the DS as built: %d' % len(hits))
-for i, j, strip, target, problems in hits[:40]:
-    print('  DS[%d] str %d  strip=%d target=%d  %s' % (i, j, strip, target, '; '.join(problems)))
-if len(hits) > 40:
-    print('... and %d more' % (len(hits) - 40))
-if hits:
-    _sys.exit(1)
+    checked = fan_total = paired = 0
+    hits = []
+    for i, strs in sorted(s.ours.items()):
+        fan = s.fan[i]
+        for j, u in enumerate(strs):
+            mine = [(a[0], a[1]) for _, v, a in A.commands(u) if v == CODE and len(a) > 1]
+            theirs = [(a[0], a[1]) for _, v, a in A.commands(fan[j]) if v == CODE and len(a) > 1]
+            fan_total += len(theirs)
+            if len(mine) != len(theirs):
+                hits.append((i, j, '%d answer(s), the fan has %d' % (len(mine), len(theirs))))
+            for k, (op, target) in enumerate(mine):
+                checked += 1
+                kind = strip_kind(idl, strip_of(op))
+                if kind != 'sprite':
+                    hits.append((i, j, 'operand %d is strip %d (%s)' % (op, strip_of(op), kind)))
+                if target >= len(strs):
+                    hits.append((i, j, 'target %d, the entry has %d strings' % (target, len(strs))))
+                if len(mine) == len(theirs) and (op, target) != theirs[k]:
+                    hits.append((i, j, 'operand %d target %d, the fan has %d %d' % ((op, target) + theirs[k])))
+
+        # check 4: pair the fan's answers with the Japanese ones, in entry order
+        fa = answers(fan)
+        if not fa:
+            continue
+        if i not in jp:
+            hits.append((i, 0, 'the Japanese script has no such entry'))
+            continue
+        ja = answers(A.parse_entry(jp[i])[0])
+        sm = difflib.SequenceMatcher(None, [x[1] for x in ja], [x[1] for x in fa], False)
+        for tag, x, y, z, w in sm.get_opcodes():
+            if tag == 'equal' or (tag == 'replace' and y - x == w - z):
+                for jrow, frow in zip(ja[x:y], fa[z:w]):
+                    paired += 1
+                    sf, sj = strip_of(frow[1]), strip_of(jrow[1])
+                    if sf == sj or (sf, sj) in ACCEPTED_STRIPS:
+                        continue
+                    if want.get(sf) is None or want.get(sf) != want.get(sj):
+                        hits.append((i, frow[0], 'strip %d is lettered with text %s, the Japanese row means '
+                                     'strip %d, text %s' % (sf, want.get(sf), sj, want.get(sj))))
+            elif i not in ACCEPTED_UNALIGNED:
+                hits.append((i, (fa[z] if z < len(fa) else fa[-1])[0],
+                             'the answers do not line up with the Japanese script (%s)' % tag))
+
+    if not want:
+        A.cannot('no strips in %s' % strips)
+    A.compared('fan {E187} answers', fan_total, FAN_E187)
+    print('{E187} occurrences checked: %d, paired with the Japanese script: %d' % (checked, paired))
+    print('problems: %d' % len(hits))
+    for i, j, why in hits:
+        print('BAD entry %d str %d: %s' % (i, j, why))
+    return 1 if hits else 0
+
+
+A.guard(main)

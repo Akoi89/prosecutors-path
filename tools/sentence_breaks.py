@@ -156,7 +156,7 @@ SENTENCE_BREAKS = {
         'segs': [(0, 245), [57602, 57607, 3], (246, 263), [65343], (266, 281), [10], (282, 298), [65343], (299, 314), [10], (315, 711)]},
     (75, 0): {'hash': '2a2e93df722263c1', 'boxes': [44], 'want': 'e14af7dadbbe032a',
         'segs': [(0, 3072), [65289, 57602, 57607, 3, 65288], (3073, 3092), [65343], (3093, 3100), [10], (3101, 3115), [65343], (3120, 3134), [10], (3135, 3156), [65343], (3157, 3683)]},
-    (75, 1): {'hash': 'd4c8d0b84025c64b', 'boxes': [44], 'want': '510115c7a0d443e9',
+    (75, 1): {'hash': 'e37870ef244b70c3', 'boxes': [44], 'want': 'a8d2c2fe23b2ddc3',
         'segs': [(0, 3437), [57602, 57607, 3], (3438, 3446), (3449, 3454), [65343], (3454, 3481), [10], (3482, 3487), [65343], (3488, 3516), [10], (3517, 3523), [65343], (3524, 3650)]},
     (76, 7): {'hash': '5694505a7217123c', 'boxes': [7, 12], 'want': '312b2af3f50f2da5',
         'segs': [(0, 478), [57602, 57607, 3], (479, 490), [65343], (493, 512), [10], (513, 522), [65343], (523, 763), [57602, 57607, 3], (764, 790), [65343], (791, 794), [10], (795, 807), (810, 816), [65343], (816, 834), [10], (835, 848), [65343], (849, 3070)]},
@@ -164,7 +164,7 @@ SENTENCE_BREAKS = {
         'segs': [(0, 306), [65343], (309, 323), [57602, 57607, 3], (324, 345), [65343], (346, 355), [10], (356, 585)]},
     (76, 13): {'hash': '2d3b8331c662ce55', 'boxes': [3], 'want': 'b2f89ad8841bf7db',
         'segs': [(0, 279), [57602, 57607, 3], (280, 291), [65343], (292, 309), [65343], (312, 314), [10], (315, 337), [65343], (338, 348), [10], (349, 2063)]},
-    (77, 1): {'hash': '621a00d83438629d', 'boxes': [1], 'want': '8945512ab2bcd871',
+    (77, 1): {'hash': '962a9a2530c4bfa7', 'boxes': [1], 'want': 'd051df5f96ecaf27',
         'segs': [(0, 145), (148, 150), [65343], (150, 168), [10], (169, 180), [65343], (181, 198), [57602, 57607, 3], (199, 2673)]},
     (78, 0): {'hash': '5c9f0e083565f5bf', 'boxes': [44], 'want': '5fd21f798a96a126',
         'segs': [(0, 3543), [65343], (3546, 3554), [10], (3555, 3561), [57602, 57607, 3], (3562, 3582), [65343], (3583, 3626)]},
@@ -478,7 +478,7 @@ SENTENCE_BREAKS = {
         'segs': [(0, 381), [65343], (384, 403), [10], (404, 423), [57602, 57607, 3], (424, 496)]},
     (279, 13): {'hash': '9dc2e8983c12990e', 'boxes': [1], 'want': '66e18241a3736639',
         'segs': [(0, 146), [57602, 57607, 3], (147, 158), [65343], (161, 189), [10], (190, 203), [65343], (204, 221), [10], (222, 497)]},
-    (282, 0): {'hash': '829f97badf40ffca', 'boxes': [3], 'want': 'c63b193d86ad4969',
+    (282, 0): {'hash': '62342227b2b67d15', 'boxes': [3], 'want': 'f92d41aac291ecd1',
         'segs': [(0, 308), [57602, 57607, 3], (309, 331), [65343], (332, 340), [10], (341, 349), [65343], (352, 375), [10], (376, 383), [65343], (384, 1813)]},
     (286, 1): {'hash': '17dd3c1fac4be4d6', 'boxes': [12], 'want': '04efb515f407cdb7',
         'segs': [(0, 1149), [65343], (1152, 1159), [57602, 57607, 3], (1160, 2031)]},
@@ -518,7 +518,7 @@ SENTENCE_BREAKS = {
         'segs': [(0, 1273), [57602, 57607, 3], (1274, 1301), [65343], (1302, 1309), [10], (1310, 1316), [65343], (1319, 1346), [10], (1347, 1362), [65343], (1363, 2800)]},
     (307, 0): {'hash': '84150175d756a5c1', 'boxes': [1], 'want': 'b44142948402f351',
         'segs': [(0, 108), [57602, 57607, 3], (109, 114), [65343], (117, 141), [10], (142, 151), [65343], (152, 2122)]},
-    (307, 4): {'hash': '6a7340becaa3d020', 'boxes': [1, 28], 'want': '00424524d30ef080',
+    (307, 4): {'hash': '8ff41cbc496805b7', 'boxes': [1, 28], 'want': 'c86f32ddc5ebc9ea',
         'segs': [(0, 115), [57602, 57607, 3], (116, 125), [65343], (126, 143), [65343], (146, 148), [10], (149, 174), [65343], (175, 182), [10], (183, 2211), [57602, 57607, 3], (2212, 2226), [65343], (2229, 2246), [10], (2247, 2263), [65343], (2264, 2273), [10], (2274, 3124)]},
     (308, 5): {'hash': 'c4a1146185f39dcd', 'boxes': [4], 'want': '601934a59bc5002d',
         'segs': [(0, 290), [65343], (295, 311), [10], (312, 324), [65289, 57602, 57607, 3, 65288], (325, 599)]},
@@ -654,8 +654,8 @@ def apply(entry, string_index, units):
     no row (units passed through unchanged, not counted); True when the source
     hash matched and every listed break was moved; False when the source hash
     did not match or the rebuilt stream is not the expected one (a different
-    build of this string): units are left untouched and the caller counts a
-    fallback for each listed break."""
+    build of this string): units are left untouched and the caller names the
+    row."""
     row = SENTENCE_BREAKS.get((entry, string_index))
     if row is None:
         return units, None
@@ -670,31 +670,46 @@ def apply(entry, string_index, units):
 
 def patch_entry(entry_id, entry_bytes):
     """Apply every SENTENCE_BREAKS row of this entry. Returns (new_bytes, moved,
-    fallback), both counted in box breaks, not strings. Every string's tail
+    fallback_sites): `moved` counts box breaks, `fallback_sites` lists the
+    (entry, string) rows not applied. Every string's tail
     (spt.tails) is carried over unchanged, as in tools/skipguard.py."""
     rows = [si for (ei, si) in SENTENCE_BREAKS if ei == entry_id]
-    if not rows or not entry_bytes or entry_bytes[:4] != b' TPS':
-        return entry_bytes, 0, 0
+    if not rows:
+        return entry_bytes, 0, []
+    if not entry_bytes or entry_bytes[:4] != b' TPS':
+        return entry_bytes, 0, [(entry_id, si) for si in sorted(rows)]
     h = parse(entry_bytes, True)[0]
     keep = _spt_tails(entry_bytes, True)
     S = list(all_strings(entry_bytes, True))
-    moved = fallback = 0
-    seen = set()
+    moved = 0
+    fallback_sites = []
     new = []
     for si, a, _ln, u in S:
         nu, status = apply(entry_id, si, u) if si in rows else (u, None)
         new.append((a, list(nu)))
-        if status is not None:
-            seen.add(si)
-            n = len(SENTENCE_BREAKS[(entry_id, si)]['boxes'])
-            if status:
-                moved += n
-            else:
-                fallback += n
-    for si in rows:
-        if si not in seen:
-            fallback += len(SENTENCE_BREAKS[(entry_id, si)]['boxes'])
+        if status is True:
+            moved += len(SENTENCE_BREAKS[(entry_id, si)]['boxes'])
+        elif status is False:
+            fallback_sites.append((entry_id, si))
+    fallback_sites += [(entry_id, si) for si in sorted(rows) if si >= len(S)]
     if not moved:
-        return entry_bytes, 0, fallback
+        return entry_bytes, 0, fallback_sites
     return (build_ds(new[0][1], new[1:], h['term'], h['scale'], h['last'], tails=keep),
-            moved, fallback)
+            moved, fallback_sites)
+
+
+def apply_all(entries):
+    """Run every SENTENCE_BREAKS row over `entries` (dict id -> bytes, changed in
+    place). Returns the number of box breaks moved. Any listed row that was not
+    applied stops the build and is named."""
+    done, bad = 0, []
+    for ent in sorted({ei for ei, _si in SENTENCE_BREAKS}):
+        nd, c, sites = patch_entry(ent, entries.get(ent))
+        if c:
+            entries[ent] = nd
+            done += c
+        bad += sites
+    if bad:
+        raise SystemExit('sentence_breaks: %d listed row(s) not found as expected, the build stops: %s'
+                         % (len(bad), ', '.join('DS[%d] str %d' % s for s in bad)))
+    return done

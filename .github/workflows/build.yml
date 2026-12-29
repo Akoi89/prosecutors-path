@@ -50,12 +50,20 @@ jobs:
       # Pinned to the versions the build was proven with: the build checks the sha256 of every Collection texture
       # it decodes, so a decoder that decodes differently stops every user's build instead of drawing other pixels.
       - name: Install build dependencies
-        run: python -m pip install --upgrade pip pyinstaller UnityPy==1.25.3 texture2ddecoder==1.0.6 Pillow==12.2.0 numpy==2.5.2
+        run: python -m pip install --upgrade pip pyinstaller UnityPy==1.25.3 texture2ddecoder==1.0.6 Pillow==12.2.0 numpy==2.5.2 fmod_toolkit==0.1.3
 
       # From source the self-test also proves every json in tools/ is in TOOLS_DATA and bundled by the
       # PyInstaller line below; the frozen self-test after the build cannot see a file that was left out of both.
       - name: Self-test from source
         run: python tools/build.py --selftest
+
+      # the tests that need no ROM, dump/ or Collection; the other tools/test_*.py take game files
+      - name: Tests without game files
+        shell: bash
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          for t in banner build_guards build_program dstext_scream lz11 paths; do python "tools/test_$t.py"; done
 
       - name: Build
         shell: bash

@@ -11,13 +11,13 @@ The retail Japanese ROM used to be required as well, since two guards compare th
 fan patch's layout against the original. Those guards need only COUNTS, never
 text, so the counts now ship as dump/jp_structure.json - see tools/jp_profile.py.
 """
-import sys, os, glob, json, argparse, traceback
+import sys, os, glob, json, argparse, errno, traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import locate
 from paths import work, data, FROZEN
 
-VERSION = '1.11.6'
+VERSION = '1.11.7'
 ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # sha256 of the ROM this version's tools produce from the AAI2 Final v2 base.
 # --verify checks a built ROM against it. Update ONLY when the injector changes
@@ -35,13 +35,16 @@ ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # only jpn/idlocal.bin changes;
 # v1.11.6: the Gourd Lake location card no longer opens an empty box - dstext.convert keeps
 # its {E102} off a card whose own {E101 FFFF} opener is already buffered - only jpn/spt.bin
-# (plus the version text in jpn/title_local.bin) changes).
+# (plus the version text in jpn/title_local.bin) changes);
+# v1.11.7: redrawn picture labels and plans in Capcom's wording, four choice strips, the Mind Chess "Commence"
+# banner and script punctuation/staging fixes - jpn/spt.bin and the picture containers change, no program code).
 # NOTE this hash is VERSION-SPECIFIC: title_assets paints 'v' + VERSION onto the
 # title screen, so bumping VERSION alone changes the ROM. Move both together.
-REFERENCE_ROM_SHA256 = '14d2fe82645442bab8e013fe863381e3affd1acb4c4d90158fec886d64f77aed'
+REFERENCE_VERSION = '1.11.7'      # the version the two hashes below were made with; the self-test compares it with VERSION
+REFERENCE_ROM_SHA256 = '178afaa5d6925808436067dd44753c6ad7035b1be58425ed3a00f017bed56c96'
 # The same ROM with two newspaper pictures left as the fan's. Their patch files (tools/newspaper_patch_*.py) are not in the
 # public repository, so this is what a released program or a clone builds. Move it together with the one above.
-REFERENCE_ROM_PUBLIC_SHA256 = '08ccb5dcf0c9a706f7f414d8406a856c205c44105d822e743d3d4ba2e13f6025'
+REFERENCE_ROM_PUBLIC_SHA256 = '04d73a0a9fcfe305cb344ca036852ba78185a3bf5644be9f83b2518389f06c77'
 
 # Bundle name prefixes -> where their TextAssets go. Addressables appends a content
 # hash to every bundle, so these must be matched by prefix, never by full name.
@@ -185,6 +188,60 @@ TOOLS_DATA = ('desc_font.json', 'select_strips.json', 'txtcut_font.json', 'txtcu
               'cg_art_final/140.png', 'cg_art_final/260.png', 'cg_art_final/268.png')
 
 
+def file_state(path):
+    """'ok' for a data file that is there and can be used: JSON with something in it, a PNG that opens."""
+    if not os.path.exists(path):
+        return 'MISSING'
+    try:
+        if path.endswith('.json'):
+            with open(path, encoding='utf-8') as f:
+                if not json.load(f):
+                    return 'EMPTY'
+        elif path.endswith('.png'):
+            from PIL import Image
+            with Image.open(path) as im:
+                im.load()
+    except Exception as e:
+        return 'UNREADABLE (%s)' % type(e).__name__
+    return 'ok'
+
+
+def misplaced_paths(tools_dir):
+    """Module-level paths of the loaded tools that lead into a dump/ or out/ folder next to the tools' own files."""
+    import paths, collection_check
+    bases = (tools_dir, os.path.dirname(tools_dir))
+    # the files of dump/ that ship with the tool (paths.data) are where they should be
+    shipped = {os.path.normcase(paths.data(n)) for n in collection_check.NOT_INPUTS}
+
+    def strings(v, depth=0):
+        if isinstance(v, str):
+            yield v
+        elif depth < 3 and isinstance(v, (dict, list, tuple)):
+            for x in (v.values() if isinstance(v, dict) else v):
+                yield from strings(x, depth + 1)
+
+    def inside(p, base):
+        try:
+            return os.path.relpath(p, base).split(os.sep)[0].lower() in ('dump', 'out')
+        except ValueError:              # another drive
+            return False
+
+    bad = []
+    for name, mod in sorted(sys.modules.items()):
+        f = getattr(mod, '__file__', None)
+        if not f or os.path.normcase(os.path.dirname(os.path.abspath(f))) != os.path.normcase(tools_dir):
+            continue
+        if name in ('paths', 'build', '__main__'):
+            continue
+        for attr, value in list(vars(mod).items()):
+            if attr.startswith('__'):
+                continue
+            for p in strings(value):
+                if os.path.isabs(p) and os.path.normcase(p) not in shipped and any(inside(p, b) for b in bases):
+                    bad.append('%s.%s = %s' % (name, attr, p))
+    return bad
+
+
 def selftest():
     """Prove a frozen build is actually complete.
 
@@ -196,17 +253,26 @@ def selftest():
     ok = True
     print('gk2port %s  (%s)' % (VERSION, 'frozen' if FROZEN else 'source'))
     for f in ('ctrl_args.json', 'ds_to_collection_final.json', 'jp_structure.json'):
-        good = os.path.exists(data(f))
-        ok &= good
-        print('  data  %-30s %s' % (f, 'ok' if good else 'MISSING'))
+        state = file_state(data(f))
+        ok &= state == 'ok'
+        print('  data  %-30s %s' % (f, state))
     # data files that live beside the tool modules and are opened relative to
     # __file__: in a frozen build that is the bundle root. v1.6.0 shipped
     # without them and crashed at the description step.
     tools_dir = sys._MEIPASS if FROZEN else os.path.dirname(os.path.abspath(__file__))
     for f in TOOLS_DATA:
-        good = os.path.exists(os.path.join(tools_dir, f))
-        ok &= good
-        print('  tools %-30s %s' % (f, 'ok' if good else 'MISSING'))
+        state = file_state(os.path.join(tools_dir, f))
+        ok &= state == 'ok'
+        print('  tools %-30s %s' % (f, state))
+    if VERSION != REFERENCE_VERSION:
+        ok = False
+    print('  published hashes                  %s' % ('ok' if VERSION == REFERENCE_VERSION else
+                                                     'MADE FOR %s, not %s (update them with VERSION)' % (REFERENCE_VERSION, VERSION)))
+    # The tools are imported below with the work folder pointed somewhere else: a path into dump/ or out/ that
+    # a tool builds from its own location instead (the unpack folder, when frozen) then shows up.
+    import paths
+    real = paths.WORK
+    paths.WORK = os.path.join(tools_dir, 'no-such-work')
     if not FROZEN:
         # from source, prove the list is complete and that the CI workflow bundles every entry: a data file a tool
         # opens that is missing from either one is the v1.6.0 crash (the exe passes the self-test, then fails mid-build)
@@ -233,13 +299,24 @@ def selftest():
                 'compact', 'mindchess', 'mc_wait', 'room_names', 'plan_labels', 'gallery_art', 'board_temps', 'mindchess_recn', 'rnan25', 'linefix', 'last_rows', 'rewrite', 'relaid_rows',
                 'condense_rows', 'skipguard', 'sentence_breaks', 'e11c', 'rowsplit', 'cutdata_hotfix', 'props_core', 'props', 'props_bust',
                 'marker_letters', 'bigg_building', 'bigg_ground', 'city_labels', 'city_patches', 'gfx_views',
-                'input_hashes', 'bufcheck', 'banner', 'newspaper'):
+                'input_hashes', 'bufcheck', 'banner', 'newspaper', 'collection_check', 'collection_hashes',
+                'logic_cards', 'logic_names', 'logic_font', 'rowfold', 'condense_generated'):
         try:
             __import__(mod)
             print('  import %-29s ok' % mod)
         except Exception as e:
             ok = False
             print('  import %-29s FAILED: %s' % (mod, e))
+    paths.WORK = real
+    _bad = misplaced_paths(tools_dir)
+    ok &= not _bad
+    print('  work paths                        %s' % ('ok' if not _bad else 'FAILED, looked for beside the tools: '
+                                                     + '; '.join(_bad)))
+    import collection_check, collection_hashes
+    _same = collection_check.table_digest(collection_hashes.COLLECTION, collection_hashes.FAN,
+                                          collection_hashes.SIZES) == getattr(collection_hashes, 'TABLE_SHA256', None)
+    ok &= _same
+    print('  input hash list                   %s' % ('ok' if _same else 'FAILED: not the list that was written'))
     import dstext
     _bad = dstext.selfcheck_scream_newlines()
     ok &= not _bad
@@ -343,7 +420,8 @@ def wizard(a):
     print()
     if not verified and not a.any_rom:
         print('  The fan ROM does not match AAI2 Final v2. Building on anything else')
-        print('  produces a ROM that boots to a black screen.')
+        print('  can produce a ROM that boots to a black screen. Pictures whose original does not')
+        print('  match are not redrawn either, so some can stay the fan patch\'s.')
         if not yes('  Continue anyway?', default=False):
             return None
         a.any_rom = True
@@ -442,28 +520,38 @@ def main(argv=None):
             raise SystemExit('no ROM given. Pass --fan-rom "...nds", drop the ROM onto '
                              'this program, or run it with no arguments at all to be '
                              'walked through it.')
-        if not a.collection and not a.skip_extract:
-            a.collection = locate.find_collection([os.getcwd(), work()])
-            if a.collection:
-                print('found the Collection at', a.collection, flush=True)
+
+    # The ROM first: a wrong file is said at once, before the Collection is searched for or anything else is asked.
+    if not os.path.exists(a.fan_rom):
+        raise SystemExit('fan ROM not found: %s' % a.fan_rom)
+    verified, why = locate.check_fan_rom(a.fan_rom)
+    if verified:
+        print('fan ROM verified: AAI2 Final v2', flush=True)
+    elif not a.any_rom:
+        raise SystemExit('%s\nsha256 %s\n\nIf you are certain, pass --any-rom. Pictures whose original does not match are '
+                         'then left as the fan patch\'s.' % (why, locate.sha256(a.fan_rom)))
+    else:
+        print('WARNING: %s\nContinuing because --any-rom was given. Pictures whose original does not match are not\n'
+              'redrawn, so some can stay the fan patch\'s.' % why, flush=True)
 
     # Only the extraction step touches the Collection; the injection never opens a
     # bundle. The retail Japanese ROM is no longer needed at all - the structural
     # counts the guards take from it now ship as dump/jp_structure.json.
-    need = [('fan ROM', a.fan_rom)]
     if not a.skip_extract:
+        if not a.collection:
+            a.collection = locate.find_collection([os.getcwd(), work()])
+            if a.collection:
+                print('found the Collection at', a.collection, flush=True)
         if not a.collection:
             raise SystemExit(
                 'could not find the Ace Attorney Investigations Collection in any '
                 'Steam library.\nPass --collection "<the folder containing GK12_Data>", '
                 'or --skip-extract if you have built once already.')
-        need += [('Collection', a.collection)]
+        if not os.path.exists(a.collection):
+            raise SystemExit('Collection not found: %s' % a.collection)
     if a.jp_rom:
         print('note: --jp-rom is no longer needed and is ignored; the profile it used '
               'to provide ships with the tool.', flush=True)
-    for label, path in need:
-        if not os.path.exists(path):
-            raise SystemExit('%s not found: %s' % (label, path))
 
     # inject() changes directory, so relative paths have to be resolved first.
     a.fan_rom = os.path.abspath(a.fan_rom)
@@ -472,19 +560,14 @@ def main(argv=None):
 
     import inject
     out_path = a.out or os.path.join(work(), inject.DEFAULT_OUT)
+    if not out_path.lower().endswith('.nds') and not os.path.isdir(out_path):
+        # "GK2-v1.11" would otherwise lose its ".11" in the names of the files that go with the ROM
+        out_path += '.nds'
+        print('the output name gets .nds added: %s' % out_path, flush=True)
     if os.path.isdir(out_path):
         raise SystemExit('the output is a folder, please add a file name ending in .nds: %s' % out_path)
     if inject.same_file(a.fan_rom, out_path):
         raise SystemExit('the output would overwrite the input ROM: %s' % out_path)
-
-    ok, why = locate.check_fan_rom(a.fan_rom)
-    if ok:
-        print('fan ROM verified: AAI2 Final v2', flush=True)
-    elif a.any_rom:
-        print('WARNING: %s\nContinuing because --any-rom was given.' % why, flush=True)
-    else:
-        raise SystemExit('%s\nsha256 %s\n\nIf you are certain, pass --any-rom.'
-                         % (why, locate.sha256(a.fan_rom)))
 
     dumpdir = work('dump')
     os.makedirs(dumpdir, exist_ok=True)
@@ -527,6 +610,14 @@ def main(argv=None):
                              % (dumpdir, ', '.join(missing)))
         print('[--skip-extract] reusing', dumpdir, flush=True)
 
+    # before anything is injected: a missing, empty or cut input stops here by name, a changed one is reported at the end
+    import collection_check
+    changed = collection_check.check(dumpdir, fan_rom_verified=verified)
+    if changed:
+        print('%d input file(s) differ from the ones this version was made from; the list follows at the end.'
+              % len(changed), flush=True)
+    recorder = collection_check.Recorder(dumpdir)
+
     # Everything is written under a temporary name and only a finished ROM gets the real one, so a build that stops
     # halfway leaves no half-built ROM behind and an earlier good one is not touched. The split manifest is named after the
     # ROM (rowfold.py), so it is renamed with it.
@@ -535,18 +626,21 @@ def main(argv=None):
         raise SystemExit('the fan ROM is named like the temporary file of this build, please rename it: %s' % part)
     import rowfold
     try:
-        build_rom(a, dumpdir, part, total)
+        recorder.start()
+        try:
+            build_rom(a, dumpdir, part, total)
+        finally:
+            recorder.stop()
     except BaseException:
         for p in (part, rowfold.manifest_path(part)):
-            if os.path.exists(p):
-                os.remove(p)
+            try:
+                if os.path.exists(p):
+                    os.remove(p)
+            except OSError as e:        # the error that stopped the build is the one to report
+                print('note: the unfinished file %s could not be removed (%s). It is not a usable ROM; delete it yourself.'
+                      % (p, e.strerror), flush=True)
         raise
-    try:
-        os.replace(part, out_path)
-        os.replace(rowfold.manifest_path(part), rowfold.manifest_path(out_path))
-    except OSError as e:
-        raise SystemExit('the ROM is finished, but %s could not be replaced (%s).\nIs it open in an emulator? '
-                         'The new ROM is at %s.' % (out_path, e.strerror, part))
+    publish(part, out_path, rowfold.manifest_path(part), rowfold.manifest_path(out_path))
     import item_pics
     skipped = item_pics.skipped_newspapers()
     if skipped:
@@ -554,7 +648,63 @@ def main(argv=None):
               'them is not part of this program. Everything else is built as usual.'
               % ({1: 'One', 2: 'Two'}.get(len(skipped), len(skipped)), ' keeps' if len(skipped) == 1 else 's keep'))
     print('\nfinished: %s' % out_path, flush=True)
+    try:
+        published, line = published_line(out_path)
+    except OSError as e:                # the ROM is in place by now, so nothing here may say that it is not
+        published, line = None, ('The new ROM was made, but it could not be read back to compare its hash (%s). '
+                                 'To check it later, run this program with --verify and the ROM\'s name.' % e.strerror)
+    print(line, flush=True)
+    if changed:
+        print(collection_check.warning(changed, published, ISSUES, reused=a.skip_extract))
+    elif published is False and verified:
+        print('Your input files passed the check, so this is not expected. Run the program once more; if it says the same,\n'
+              'please report it at %s with the line above.' % ISSUES)
+    elif published is False:
+        print('That is expected when the fan ROM is not AAI2 Final v2.')
+    unlisted = recorder.unlisted()
+    if unlisted:
+        print('\nWARNING: the build read files that are not in its list of checked inputs: %s\nPlease report this at %s.'
+              % (', '.join(unlisted), ISSUES))
     return 0
+
+
+def publish(part, out_path, part_manifest, out_manifest):
+    """Give the finished ROM, then its manifest, their real names."""
+    try:
+        os.replace(part, out_path)
+    except OSError as e:
+        raise SystemExit('the ROM is finished, but %s could not be replaced (%s).\nIs it open in an emulator? '
+                         'The new ROM is at %s.' % (out_path, e.strerror, part))
+    if not os.path.exists(part_manifest):
+        return
+    try:
+        os.replace(part_manifest, out_manifest)
+    except OSError as e:
+        raise SystemExit('the new ROM is in place at %s, but the file that goes with it could not be replaced:\n%s (%s).\n'
+                         'You can play the ROM; the new copy of that file is at %s.'
+                         % (out_path, out_manifest, e.strerror, part_manifest))
+
+
+def published_line(path):
+    """-> (is it the published ROM, one line saying so or not)."""
+    h = locate.sha256(path)
+    if h == REFERENCE_ROM_SHA256:
+        return True, 'This is the published %s ROM (sha256 %s).' % (VERSION, h)
+    if h == REFERENCE_ROM_PUBLIC_SHA256:
+        return True, 'This is the published %s ROM as the program builds it (sha256 %s).' % (VERSION, h)
+    return False, 'This ROM does NOT have a published %s hash (sha256 %s).' % (VERSION, h)
+
+
+def disk_message(e):
+    """A plain message for a full disk or a folder that cannot be written, or None for any other error."""
+    where = e.filename or 'a file'
+    if e.errno == errno.ENOSPC or getattr(e, 'winerror', None) in (39, 112):
+        return ('the disk is full (while writing %s). Free some space, about 300 MB for a whole build, and run it again. '
+                'No new ROM was made.' % where)
+    if e.errno in (errno.EACCES, errno.EPERM, errno.EROFS):
+        return ('no permission to open or write %s.\nPut the program in a folder you can write to (not Program Files), '
+                'or close whatever has that file open, and run it again. No new ROM was made.' % where)
+    return None
 
 
 def build_rom(a, dumpdir, out_path, total):
@@ -578,6 +728,8 @@ def build_rom(a, dumpdir, out_path, total):
     step(6, total, 'DS banner title')
     import banner
     banner.apply_file(out_path, any_rom=a.any_rom)
+    # voices, compact and banner wrote to the ROM after step 5's check, so the finished file is checked again
+    print(bufcheck.run_final(out_path, dumpdir, a.fan_rom), flush=True)
 
 
 def run():
@@ -596,7 +748,16 @@ def run():
     except KeyboardInterrupt:
         print('\ninterrupted')
         return 130
-    except Exception:
+    except Exception as e:
+        msg = disk_message(e) if isinstance(e, OSError) else None
+        if msg:
+            print('\nerror: %s' % msg, file=sys.stderr)
+            return 1
+        import bufcheck
+        if isinstance(e, bufcheck.BufCheckError):       # a check of ours said no: its reason says what, no traceback
+            print('\nerror: the built ROM failed a check: %s\nNo new ROM was made, and an earlier one was left as it was. '
+                  'Please report this at %s.' % (e, ISSUES), file=sys.stderr)
+            return 1
         traceback.print_exc()
         print('\nBuild failed. If this is reproducible, please open an issue at\n'
               '%s with the trace above.' % ISSUES)

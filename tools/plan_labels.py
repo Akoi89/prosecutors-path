@@ -20,6 +20,9 @@ Picture classes:
             78, 80, 82); where "Maximum Security" and the longer titles would not fit the fan's stored bytes the
             entries keep the old wording (PLAN_FIT, KNOWN_LEFT) unless LARGER lists them
   'zodiac'  the Zodiac Hall pieces and the contest venue's Fountain Room (idlocal 315, 318, 321, 324, 327)
+  'gourd'   the Gourd Lake pieces (idlocal 282, 285)
+  'names'   names still in the fan's words after 1.11.6 (idlocal 288, 328, 337, 340, 343, 346, 352, the President's
+            Plane of 282 by way of 'gourd', and the Costume Trunk sprite, jpn/cutobj_local.bin 16)
 
 Every changed entry keeps the fan's decoded size and is stored as a real LZ11 stream in no more
 bytes than the fan's entry (tools/bufcheck.py check p). tools/plan_detect.py looks for the old
@@ -44,7 +47,7 @@ class PlanError(ValueError):
 # ---------------------------------------------------------------------------
 RECN_OF = {282: 281, 285: 284, 288: 287, 291: 290, 294: 293, 297: 296, 300: 299, 303: 302, 306: 305,
            309: 308, 312: 311, 321: 320, 324: 323, 327: 326, 315: 314, 318: 317, 349: 351, 346: 348,
-           352: 354}
+           352: 354, 328: 330, 337: 339, 340: 342, 343: 345}
 
 BIG = Style(9, 12, 12, 7)            # white letters, grey outline, in a lit box (ground 7)
 
@@ -279,8 +282,8 @@ def footprint(grid, ink, box, text, halo, quirks=()):
         if 0 <= x < w and 0 <= y < h and grid[y, x] not in ok:
             raise PlanError('label %r in %s: ring pixel (%d,%d) is index %d, not %s' % (text, box, x, y, grid[y, x], sorted(ok)))
     for (x, y) in quirks:
-        if grid[y, x] != halo:
-            raise PlanError('label %r in %s: quirk pixel (%d,%d) is index %d, not %d' % (text, box, x, y, grid[y, x], halo))
+        if int(grid[y, x]) not in ok:
+            raise PlanError('label %r in %s: quirk pixel (%d,%d) is index %d, not %s' % (text, box, x, y, grid[y, x], sorted(ok)))
     base = collections.Counter(r[3] for r in runs).most_common(1)[0][0]
     return dict(mask=m, E=m | orth | diag | set(quirks), l=min(r[0] for r in runs), r=max(r[1] for r in runs), base=base)
 
@@ -346,13 +349,16 @@ def strip_edit(grid, text, name_old, name_new, face, what):
     return new, x_name, z
 
 
-def strip_lines(grid, lines, face, what):
+def strip_lines(grid, lines, face, what, space=None):
     """A title strip of several lines drawn again from the start of each line, the fan's way. lines is
-    [((y0, y1), old text, new text)], y0..y1 the rows the line's ink and shadow lie in. -> new grid."""
+    [((y0, y1), old text, new text)], y0..y1 the rows the line's ink and shadow lie in. The gap between words is
+    measured on each old line unless `space` gives it. -> new grid."""
     new = grid.copy()
     for (y0, y1), old_text, new_text in lines:
         m, runs, base = rn._runs_label(grid, (0, grid.shape[1] - 1, y0, y1), rn.STRIP_FILL, old_text)
-        if ' ' in old_text:
+        if space is not None:
+            face.space = space
+        elif ' ' in old_text:
             face.space = rn._word_space(runs, old_text)
         blk = new[y0:y1 + 1, :]
         blk[blk >= 0] = 0
@@ -895,6 +901,10 @@ PLAN_EDITS[102] = ([dict(old=[(15, (55, 90, 52, 62), 'Palace')], new=[('Wing', N
                     dict(old=[(15, (120, 136, 46, 56), 'EV')], new=[('EL', None)], anchor='c'),
                     dict(old=[(15, (112, 144, 87, 97), 'Patio')], new=[('Hall', None)], anchor='c'),
                     dict(old=[(15, (106, 149, 177, 187), 'Gardens')], new=[('Garden', None)], anchor='c')], KEEP102)
+# 238, the room with the Alif Red Statue (ink 14, the same face): the fan's Lift is Capcom's Elevator (cut03_024_eng), the
+# word the whole script uses; its room is 70 px wide
+PLAN_EDITS[238] = ([dict(old=[(14, (194, 216, 36, 47), 'Lift')], new=[('Elevator', None)], anchor='c')],
+                   [(14, (90, 131, 51, 61), 'AlifRed'), (14, (92, 130, 62, 72), 'Statue')])
 PLAN_ENTRIES = tuple(sorted(PLAN_EDITS))
 
 
@@ -948,6 +958,8 @@ UP_FAN_SHA256 = {
     81: '2e0f59b6b1d9124fb04b02a1dff1bd7f94c8abc734b1c09e68be2121dd78fa34',
     82: '5877eb3759a39b5fa47dd6435d46de819c92a584e7689d1c47fe7eeccc649eb1',
     83: '1651b680c02ab353c4a965a2b9e5e6c23258ab6c00d8cc0c8ae95b834757fd19',
+    238: '1380ba6d5f4f364bc4336d7cb136a6931a57be3870e1afbf405be8facbbc3a98',
+    239: 'a6f8ab5ba4c272abbfff6a258054147cb4b3e72924a8ae9cad71bc93afa32274',
 }
 
 
@@ -1017,11 +1029,16 @@ def apply_upcut_to_rom(rom, dumpdir, log=None, any_rom=False):
         with open(os.path.join(dumpdir, 'ds_fan', 'jpn', 'upcut_local.bin'), 'rb') as f:
             fan = f.read()
         new_up, info = patch_upcut(rom_file(rom, 'jpn/upcut_local.bin'), fan, log, dumpdir)
+        with open(os.path.join(dumpdir, 'ds_fan', 'jpn', 'cutobj_local.bin'), 'rb') as f:
+            fan_co = f.read()
+        new_co = patch_highlight(rom_file(rom, 'jpn/cutobj_local.bin'), fan_co, new_up, fan, info)
     except (PlanError, RoomNamesError, IOError) as e:
         if not any_rom:
             raise PlanError('%s (pass --any-rom to build without the Capcom wording on the plans)' % e)
         log('plans: NOT redrawn, --any-rom given (%s)' % e)
         return rom, False
+    log('yard highlight (cutobj_local 4): its holes follow the plan\'s new label, %d pixels, stored %d (fan %d)' % info['highlight'])
+    rom = title_logo.splice(rom, 'jpn/cutobj_local.bin', new_co)
     return title_logo.splice(rom, 'jpn/upcut_local.bin', new_up), True
 
 
@@ -1128,6 +1145,7 @@ def patch_gourd(idl, faces, info):
     B, old, sold = _pc(idl, 282)
     st = footprint(old, 9, (59, 93, 64, 74), 'Stage', 12)
     au = footprint(old, 7, (37, 115, 98, 107), 'Audience Area', 3)
+    plane = footprint(old, 7, (28, 130, 18, 33), "President's Plane", 3)
     erased = old.copy()
     for (x, y) in st['E']:
         erased[y, x] = 7
@@ -1136,8 +1154,12 @@ def patch_gourd(idl, faces, info):
     new = old.copy()
     for (x, y) in st['E']:
         new[y, x] = 7
-    for (x, y) in au['E']:
+    for (x, y) in au['E'] | plane['E']:
         new[y, x] = 5
+    own = Face(4)                        # this label's own letters: "Presidential Plane" needs no other
+    harvest(own, old, (28, 130, 18, 33), 7, "President's Plane", "282 President's Plane")
+    paint_checked(new, [('Presidential Plane', centred(own, 'Presidential Plane', plane['l'], plane['r']), plane['base'])],
+                  own, OLIVE5, None, 'idlocal 282 plane', over=(3,))
     ink = paint_checked(new, lines, big, WHITE, lit, 'idlocal 282 lit label')
     ink2 = paint_checked(new, [('Spectator Area', centred(big, 'Spectator Area', au['l'], au['r']), au['base'])], big, OLIVE5, None,
                          'idlocal 282 spectator area')
@@ -1231,6 +1253,96 @@ def patch_sprite12(co_bytes, fan_up_bytes, info=None):
     return out
 
 
+# The yard highlight: cell 55 of jpn/cutobj_local.bin entry 4 (Capcom's cutObj01_008, the sprites of cut01_008) lays a pale blue
+# patch over the yard of the plan upcut_local 40. The patch is drawn round the plan's label: its transparent pixels (index 0)
+# are exactly the 340 pixels of the fan's "Courtyard" with its outline. A plan that says "Yard" needs holes of that shape,
+# or the patch covers part of the new word and shows the old one as empty letters.
+HIGHLIGHT4 = dict(entry=4, cell=55, origin=(127, 29), size=(96, 64), solid=5, plan=40,
+                  sha='5c6b0d01d70e92228f40bc941a405c2b64d5b518a502b580da43799a1019232f',
+                  plain='5477da66cdc6c3c049d1d3badb48be713141ffee920a749383a4131c9d3a6213',      # the patch with its holes filled
+                  old=(1, (156, 207, 61, 71), 'Courtyard'), new=(1, (156, 207, 61, 71), 'Yard'))
+
+
+def _highlight_grid(B):
+    """-> (grid of the highlight cell, x and y of the patch in that grid)."""
+    spec = HIGHLIGHT4
+    g, (x0, y0) = B.grid(spec['cell'])
+    return g, spec['origin'][0] - UP_W // 2 - x0, spec['origin'][1] - UP_H // 2 - y0       # sprites count from the screen's middle
+
+
+def _bundle4(co_bytes):
+    blob = Idlocal(co_bytes).blob(HIGHLIGHT4['entry'])
+    o = struct.unpack_from('<3I', blob, 0)
+    return blob, o, Bundle(blob[o[0]:o[1]], blob[o[2]:])
+
+
+def patch_highlight(co_bytes, fan_co_bytes, up_bytes, fan_up_bytes, info=None):
+    """-> new jpn/cutobj_local.bin bytes: the holes of the yard highlight moved from the fan's label to the one the plan in
+    `up_bytes` carries. Entry 4 may already hold other marker letters (tools/marker_letters.py); the patch must be the fan's."""
+    spec = HIGHLIGHT4
+    e, (ox, oy), (w, h) = spec['entry'], spec['origin'], spec['size']
+    blob, o, B = _bundle4(co_bytes)
+    old, px, py = _highlight_grid(B)
+    patch = old[py:py + h, px:px + w]
+    if patch.shape != (h, w) or hashlib.sha256(patch.astype(np.uint8).tobytes()).hexdigest() != spec['sha']:
+        raise PlanError("cutobj_local entry %d cell %d: the yard highlight is not the fan's" % (e, spec['cell']))
+    was = label8(up_grid(up_table(fan_up_bytes)[spec['plan']]), *spec['old'])['E']
+    now = label8(up_grid(up_table(up_bytes)[spec['plan']]), *spec['new'])['E']
+    ink, (bx0, bx1, by0, by1), _t = spec['old']
+    holes = set((x, y) for y in range(by0, by1 + 1) for x in range(bx0, bx1 + 1) if patch[y - oy, x - ox] == 0)
+    if holes != was:
+        raise PlanError("cutobj_local entry %d: the holes of the yard highlight are not the fan's label" % e)
+    new = old.copy()
+    for x, y in was:
+        new[y - oy + py, x - ox + px] = spec['solid']
+    for x, y in now:
+        if new[y - oy + py, x - ox + px] != spec['solid']:
+            raise PlanError('cutobj_local entry %d: the new label leaves the plain part of the yard highlight at (%d,%d)' % (e, x, y))
+        new[y - oy + py, x - ox + px] = 0
+    others = [k for k in range(len(B.cells)) if k != spec['cell']]
+    n = B.write(spec['cell'], old, new)
+    for k in others:
+        if (B.grid(k)[0] != B.grid(k, True)[0]).any():
+            raise PlanError('cutobj_local entry %d: cell %d would change with the yard highlight' % (e, k))
+    nb = blob[:o[2]] + B.result()
+    if len(nb) != len(blob):
+        raise PlanError('cutobj_local entry %d changed size' % e)
+    out = rebuild(co_bytes, {e: nb}, lz=(e,))
+    back, co = Idlocal(out), Idlocal(co_bytes)
+    for i in range(back.n):
+        if back.blob(i) != (nb if i == e else co.blob(i)):
+            raise PlanError('cutobj_local entry %d is not what it should be after the yard highlight' % i)
+    ents, fents = _extent_of(out, e), _extent_of(fan_co_bytes, e)
+    if ents > fents:
+        raise PlanError("cutobj_local entry %d would be stored in %d bytes, over the fan's %d" % (e, ents, fents))
+    if info is not None:
+        info['highlight'] = (n, ents, fents)
+    return out
+
+
+def highlight_problems(co_bytes, up_bytes):
+    """[] when the yard highlight's holes are exactly the label of the plan under it, else what is wrong."""
+    spec = HIGHLIGHT4
+    (ox, oy), (w, h) = spec['origin'], spec['size']
+    grid, px, py = _highlight_grid(_bundle4(co_bytes)[2])
+    patch = grid[py:py + h, px:px + w]
+    plan = up_grid(up_table(up_bytes)[spec['plan']])
+    ink, box, text = spec['new']
+    try:
+        label = label8(plan, ink, box, text)['E']
+    except (PlanError, RoomNamesError) as ex_:
+        return ['the plan does not say %s (%s)' % (text, ex_)]
+    holes = set((x, y) for y in range(box[2], box[3] + 1) for x in range(box[0], box[1] + 1) if patch[y - oy, x - ox] == 0)
+    if holes != label:
+        return ['%d label pixels covered, %d holes beside the label' % (len(label - holes), len(holes - label))]
+    filled = patch.copy()
+    for x, y in label:
+        filled[y - oy, x - ox] = spec['solid']
+    if hashlib.sha256(filled.astype(np.uint8).tobytes()).hexdigest() != spec['plain']:
+        return ["the patch is not the fan's outside the label"]
+    return []
+
+
 def _extent_of(container_bytes, e):
     """Stored bytes of entry e of an idlocal-style container."""
     idl = Idlocal(container_bytes)
@@ -1279,6 +1391,7 @@ DETECT_SOURCES = [
     ('plan', 'fanup', 102, None, (112, 144, 87, 97), 15, list('Patio')),
     ('plan', 'fanup', 102, None, (120, 136, 46, 56), 15, list('EV')),
     ('plan', 'fanup', 102, None, (106, 149, 177, 187), 15, list('Gardens')),
+    ('plan', 'fanup', 238, None, (194, 216, 36, 47), 14, list('Lift')),
     ('plan', 'fanup', 36, None, (10, 70, 5, 16), 1, list('PrisonMap')),
     ('plan', 'fanup', 36, None, (85, 146, 27, 38), 1, list('WorkroomA')),
     ('plan', 'fanup', 36, None, (83, 121, 114, 124), 1, list('Hallway')),
@@ -1299,6 +1412,7 @@ DETECT_WORDS = [('jp', g, [g]) for g in ('執', '務', '室', '号', '廊', '下
     ('strip', 'Palace', list('Palace')),
     ('big', 'Audience', list('Audience')), ('strip', 'Audience', list('Audience')), ('strip', 'Park', list('Park')),
     ('plan', 'Palace', list('Palace')), ('plan', 'Patio', list('Patio')), ('plan', 'EV', list('EV')), ('plan', 'Gardens', list('Gardens')),
+    ('plan', 'Lift', list('Lift')),
     ('plan', 'Map', list('Map')), ('plan', 'Workroom', list('Workroom')), ('plan', 'Hallway', list('Hallway')),
     ('plan', 'Special', list('Special')), ('plan', 'Offices', list('Offices')), ('plan', 'Courtyard', list('Courtyard')),
     ('plan', 'Passageway', list('Passageway')),
@@ -1309,6 +1423,11 @@ DETECT_WORDS = [('jp', g, [g]) for g in ('執', '務', '室', '号', '廊', '下
 # 309 label) fits the first seven letters of Gourd Lake's new 'Spectator Area' (S p e c t a t, i and l against t) on the
 # piece 282, the piece 285 and its strip. These three hits are the new label, not the old one (plan_detect lists them).
 DETECT_IGNORE = {('idlocal 282 c0', 'Special'), ('idlocal 285 c0', 'Special'), ('idlocal 285 c1', 'Special')}
+# The same for the first line of "Court-" / "room" (the courtroom's right label on 328 and 352), which is the old first
+# line of "Court-" / "yard". By place, (picture, word, x, baseline): the word elsewhere is still reported, and an old
+# "Court-" / "yard" in the same place is still caught by its second line.
+DETECT_IGNORE_AT = {('idlocal 328 c0', 'Court-', 51, 86), ('idlocal 352 c0', 'Court-', 110, 62),
+                    ('idlocal 352 c0', 'room', 110, 73)}
 
 
 # ---------------------------------------------------------------------------
@@ -1366,8 +1485,9 @@ ROOM_NAMES_SHA256 = {
 }
 
 # the entries each picture class rewrites (idlocal RGCN numbers); bufcheck check (p) reads this table
-CLASS_ENTRIES = {'1202': (349,), 'prison': (291, 294, 297, 300, 303, 306, 309, 312), 'zodiac': (315, 318, 321, 324, 327), 'gourd': (282, 285)}   # 309 only with LARGER
-ACTIVE = ('1202', 'prison', 'zodiac', 'gourd', 'sprite')
+CLASS_ENTRIES = {'1202': (349,), 'prison': (291, 294, 297, 300, 303, 306, 309, 312), 'zodiac': (315, 318, 321, 324, 327), 'gourd': (282, 285),
+                 'names': (288, 328, 337, 340, 343, 346, 352)}   # 309 only with LARGER
+ACTIVE = ('1202', 'prison', 'zodiac', 'gourd', 'sprite', 'names')
 # Entries that may be stored in MORE bytes than the fan's entry, up to the literal-only form of their decoded
 # size (the bound idlocal 172 and the 119 redrawn strips already ship under). The decoded picture goes into an
 # exact-size buffer; the stored slot is only read into a temporary buffer of its own size that is freed straight
@@ -1383,6 +1503,324 @@ LARGER = (282, 285, 303, 309)
 UP_LARGER = (36, 48, 78)
 
 
+# ---------------------------------------------------------------------------
+# class 7: names the earlier classes did not cover (idlocal 288, 328, 337, 340, 343, 346, 352; the Costume Trunk
+# sprite of jpn/cutobj_local.bin 16; the weight plate of cutobj_local 8; the "Main Hall" of com/upcut.bin 318)
+# ---------------------------------------------------------------------------
+# entries 328 to 343 arrive as tools/bigg_building.py and tools/city_labels.py leave them, so their inputs are pinned here;
+# 288, 346 and 352 are the fan's (FAN_SHA256)
+NAMES_PLATE_SHA256 = 'b7c961bee8508ccd96e6ba4b0603ac729d4b636625f41e171a5902a388d0ada8'       # jpn/cutobj_local.bin 8 (after marker_letters.py)
+NAMES_UPCUT_SHA256 = '629eef267216b0cf205b23dc91c040486a30d1a22c53d4d5618c98a5a93381cf'       # com/upcut.bin 318, decoded
+NAMES_INPUT_SHA256 = {
+    328: 'cc10211d0033cfefc000d8a88c7a805718abd1750ba9a10804fda9cf5f969508',
+    337: '9a63ee51123e02ebb81f0860f9c45c077dbc7130721a74272539bf8aaed74fa6',
+    340: '4efa1f06c3e0555266de58440c97c2dd525e148acb017b7ae717bf95ac69003b',
+    343: 'a3e59e256029733aae72e16d416fae6f779d082de53eb7b1521882a1d297c6b0',
+}
+NAMES_SPRITE_SHA256 = '9baad495965f16e3696184b6f5d0608079b9d857c81c24d7bd0c501aa1197e0a'       # jpn/cutobj_local.bin 16 (after marker_letters.py)
+DIM_SIDE = Style(13, 1, 1, 2)        # the pale letters on unlit ground (side labels of the plaza plans)
+
+
+# the paved patch under "Tower Plaza" on 337 and 340 (index 6 on 7): its first and last column on each row the label covers
+_PATCH = {80: (72, 79), 81: (68, 83), 82: (66, 85), 83: (65, 86), 84: (63, 88), 85: (62, 89), 86: (61, 90),
+          87: (60, 91), 88: (60, 91)}
+
+
+def _plaza_ground(x, y):
+    a, b = _PATCH.get(y, (1, 0))
+    return 6 if a <= x <= b else 7
+
+
+def _names_faces(faces, fan_idl_bytes, plaza):
+    """The big and strip faces with the letters these labels need beyond the fan's own labels of build_faces: B, D, G,
+    T and the big z come from the faces of tools/bigg_building.py; E is the F with its top bar repeated at the foot; b is the d
+    mirrored."""
+    import bigg_building as bb
+    bf = bb.faces_for(rn.Source(Idlocal(fan_idl_bytes)))
+    big, strip = faces['big'], _strip_face(faces)
+    own = Face(4)                  # the only fan strip with a z is the plaza's own second line, which goes away
+    harvest(own, plaza, (0, 96, 16, 32), 4, 'Tower Plaza', '337 strip, Tower Plaza')
+    bits, top, adv = own.g['z']
+    strip.add('z', bits, top, adv, '337 strip, Tower Plaza')
+    for face, other, letters in ((big, bf['big'], 'BDGTz'), (strip, bf['strip'], 'B')):
+        for c in letters:
+            bits, top, adv = other.g[c]
+            face.add(c, bits, top, adv, 'tools/bigg_building.py')
+        bits, top, adv = face.g['F']
+        face.add('E', tuple(list(bits[:-1]) + [bits[0]]), top, adv, 'derived: F with its top bar repeated at the foot')
+    bits, top, adv = big.g['d']
+    big.add('b', tuple(r[::-1] for r in bits), top, adv, 'derived: d mirrored')
+    wedge = bf['wedge']            # the small face of the fan's narrow labels ("Hallway", "Pick. Area")
+    bits, top, adv = wedge.g['G']
+    wedge.add('C', tuple(list(bits[:4]) + [bits[2]] + list(bits[5:])), top, adv, 'derived: G without its bar')
+    return big, strip, wedge
+
+
+def _holes(grid, ink, box, text, halo, extra=()):
+    """`old` for footprint() and relabel(), with the counters the fan filled as quirks: pixels of the halo colour too
+    far from the ink for the ring rule, with ink within three pixels on all four sides (the middle of an "o"). `extra` are further pixels the fan drew outside its own ring rule."""
+    m = ink_mask(grid, ink, box)
+    orth, diag = ring_of(m)
+    out = []
+    for y in range(box[2], box[3]):
+        for x in range(box[0], box[1]):
+            if grid[y, x] == (halo[0] if isinstance(halo, tuple) else halo) and (x, y) not in m | orth | diag and all(
+                    any((x + k * dx, y + k * dy) in m for k in (1, 2, 3)) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
+                out.append((x, y))
+    return (ink, box, text, halo, tuple(out) + tuple(extra))
+
+
+def _block(face, texts, olds):
+    """Left column that centres the widest of `texts` on the old block of labels (footprints)."""
+    mid = min(o['l'] for o in olds) + max(o['r'] for o in olds)
+    w = max(text_width(face, t) for t in texts)
+    return (mid + 1 - w) // 2
+
+
+def _side(grid, big, olds, texts, what):
+    """A two-line pale label on unlit ground, left aligned as the fan sets it, the block centred on the old one."""
+    olds = [_holes(grid, *o) for o in olds]
+    fps = [footprint(grid, *o) for o in olds]
+    x = _block(big, texts, fps)
+    new, _f, _i = relabel(grid, olds, 2, [(big, DIM_SIDE, [(t, x, fp['base']) for t, fp in zip(texts, fps)])], what)
+    return new
+
+
+def _one(grid, big, style, old, text, what):
+    """One label replaced by one label, centred where the old one was, on its baseline."""
+    old = _holes(grid, *old)
+    fp = footprint(grid, *old)
+    new, _f, _i = relabel(grid, [old], style.ground, [(big, style, [(text, _block(big, [text], [fp]), fp['base'])])], what)
+    return new
+
+
+def patch_names(idl, fan_idl_bytes, faces, info):
+    """-> {RGCN entry: new bytes} for idlocal 288, 328, 337, 340, 343, 346 and 352."""
+    big, strip, wedge = _names_faces(faces, fan_idl_bytes, _pc(idl, 337)[2])
+    out = {}
+
+    def done(g, B, old, new, sold=None, snew=None):
+        n = B.write(0, old, new) if new is not None else 0
+        if snew is not None:
+            n += B.write(1, sold, snew)
+        info.setdefault('names', {})[g] = n
+        out[g] = B.result()
+
+    # 288: the strip only
+    B, old, sold = _pc(idl, 288)
+    snew, _x, _z = strip_edit(sold, "President's Plane: Office", "President's Plane: Office",
+                              'Presidential Plane: Office', strip, 'idlocal 288 strip')
+    done(288, B, old, None, sold, snew)
+
+    # 328: the committee chamber on two lines where "Meeting Room" stood (its strip says Committee Chamber already)
+    B, old, sold = _pc(idl, 328)
+    spec = _holes(old, 9, (38, 120, 74, 90), 'Meeting Room', 12)
+    fp = footprint(old, *spec)
+    x = _block(big, ['Committee'], [fp]) + 2      # "Chamber" centred under it, as "Stage" under "Lakeside". The pair sits
+    under = x + (text_width(big, 'Committee') - text_width(big, 'Chamber')) // 2      # 2 px right and down of the old
+    lines = [('Committee', x, fp['base'] + 2), ('Chamber', under, fp['base'] + 11)]   # label: the one place found where,
+    # with the usual nine rows, it stores within the fan's 2176 bytes (2170, and only with lz11.compress_exact())
+    new, _f, _i = relabel(old, [spec], 7, [(big, WHITE, lines)], 'idlocal 328 label')
+    done(328, B, old, new)
+
+    # 337 and 340: the plaza below the tower, its strip and side labels
+    for g in (337, 340):
+        B, old, sold = _pc(idl, g)
+        spec = (9, (40, 112, 76, 90), 'Tower Plaza', 12, ((56, 87), (64, 87)))
+        gone = footprint(old, *_holes(old, *spec))['E']
+        bad = [(x, y) for y in range(76, 89) for x in range(40, 112) if (x, y) not in gone and old[y, x] != _plaza_ground(x, y)]
+        if bad:
+            raise PlanError('idlocal %d: the paving under "Tower Plaza" is not the one this routine knows (%s)' % (g, bad[:4]))
+        new = _one(old, big, Style(9, 12, 12, _plaza_ground), spec, 'Plaza', 'idlocal %d plaza' % g)
+        new = _side(new, big, [(13, (10, 50, 22, 34), 'Temp.', 1), (13, (10, 52, 35, 44), 'Film Lot', 1)],
+                    ['Empty', 'Lot'], 'idlocal %d empty lot' % g)
+        if g == 340:          # "Garbage" stays; only the second line changes, set flush with it
+            top = footprint(new, *_holes(new, 13, (94, 150, 22, 34), 'Garbage', 1))
+            old_line = (13, (94, 150, 35, 44), 'Pick. Area', (1, 2))
+            base = footprint(new, *old_line)['base']
+            new, _f, _i = relabel(new, [old_line], 2, [(wedge, DIM_SIDE, [('Disposal', top['l'], base)], (1,))],
+                                  'idlocal 340 garbage')
+        # the strip is a two-line cell; the new name takes the first line and the second is emptied
+        snew = strip_lines(sold, [((0, 15), 'Outside Bigg Building:', 'Bigg Building: Plaza')], strip, 'idlocal %d strip' % g,
+                           space=4)                  # the fan's usual word gap; it squeezed this line to 1
+        foot = snew[16:, :]
+        foot[foot >= 0] = 0
+        done(g, B, old, new, sold, snew)
+
+    # 343: the empty lot, the trailer and the way back to the plaza
+    B, old, sold = _pc(idl, 343)
+    lit = [(9, (36, 110, 63, 76), 'Temporary', 12), (9, (36, 110, 76, 89), 'Film Lot', 12)]
+    lit = [_holes(old, *o) for o in lit]
+    fps = [footprint(old, *o) for o in lit]
+    new, _f, _i = relabel(old, lit, 7, [(big, WHITE, [('Empty Lot', _block(big, ['Empty Lot'], fps),
+                                                       (fps[0]['base'] + fps[1]['base']) // 2)])], 'idlocal 343 lot')
+    new = _one(new, big, OLIVE(6), (7, (32, 68, 46, 57), 'Studio', 3), 'Trailer', 'idlocal 343 studio')
+    # "Tower Plaza": only "Tower" comes off; "Plaza" already stands beside its arrow
+    road = footprint(new, *_holes(new, 7, (54, 122, 93, 102), 'Tower Plaza', 3, ((68, 101), (76, 101))))
+    runs = segment(road['mask'], (54, 122, 93, 102))
+    tower, plaza = set(), set()
+    for i, r in enumerate(runs):
+        (tower if i < 5 else plaza).update(r[4])
+    orth, diag = ring_of(tower)
+    porth, pdiag = ring_of(plaza)
+    counters = set(p for p in road['E'] - road['mask'] if p[0] < runs[5][0] - 1)     # the middle of Tower's "o"
+    for (x, y) in (tower | orth | diag | counters) - (plaza | porth | pdiag):
+        new[y, x] = 5
+    snew, _x, _z = strip_edit(sold, 'Temporary Film Lot', 'Temporary Film Lot', 'Bigg Building: Empty Lot', strip,
+                              'idlocal 343 strip')
+    done(343, B, old, new, sold, snew)
+
+    # 346: the orphanage itself; 352: the corridor
+    B, old, sold = _pc(idl, 346)
+    done(346, B, old, _one(old, big, OLIVE5, (7, (54, 97, 24, 36), 'Main Hall', 3), 'Orphanage', 'idlocal 346 label'))
+    B, old, sold = _pc(idl, 352)
+    done(352, B, old, _one(old, wedge, OLIVE5, (7, (6, 45, 90, 101), 'Hallway', 3, ((38, 97),)), 'Corridor', 'idlocal 352 label'))
+    return out
+
+
+def _map_face_names():
+    """The city-map face (bigg_building.map_face_fixed) with the letters these pictures need: O is the C with its
+    opening closed, x is the v's rows crossed, p has its tail."""
+    import bigg_building as bb
+    f = bb.map_face_fixed()
+    c, top, adv = f.g['C']
+    f.add('O', (c[0], c[1], c[1], c[1], c[1], c[5], c[6]), top, adv, 'derived: C with its opening closed')
+    v, vtop, vadv = f.g['v']
+    f.add('x', (v[0], v[-2], v[-1], v[-2], v[0]), vtop, vadv, 'derived: rows of v, crossed')
+    # map_font.json's p ends on the baseline (as harvested: it has no tail) and reads as a clipped letter beside the g.
+    # Derived here, not cut from the fan: a four-row bowl like the g's, and the stem carried one row below the baseline
+    _b, top, adv = f.g['p']
+    f.g['p'] = (('11110', '10001', '10001', '11110', '10000', '10000'), top, adv)
+    return f
+
+
+# the paper pieces under the box sprite's label: two straight outlines cross it, everywhere else it is the paper (7)
+BOX16 = dict(cell=116, origin=(-72, 40), size=(48, 48))
+_BOX_LEFT = {11: (4, 3, 5), 12: (4, 3, 7), 13: (3, 4, 5), 14: (3, 3, 7), 15: (2, 4, 5), 16: (2, 3, 7), 17: (1, 4, 5), 18: (1, 3, 7)}
+
+
+def _box_ground(x, y):
+    c = 2 * y + 8                                   # the upper paper's outline, two columns a row
+    if y <= 18 and c <= x <= c + 2:
+        return (5, 3, 5)[x - c]
+    if y in _BOX_LEFT:                              # its left corner
+        e, a, b = _BOX_LEFT[y]
+        if x <= e + 1:
+            return 6 if x < e else (a, b)[x - e]
+    if 27 <= y <= 29:                               # the lower paper's outline
+        e = 10 + 2 * (y - 27)
+        if x < e:
+            return 6
+        if x <= e + 2:
+            return (4, 3, 5)[x - e]
+    return 7
+
+
+# the weight of the pulley picture: the fan wrote "15Kg 33lb" over its plate. The plate is drawn again as a plain shape on
+# the 32 x 16 piece that carries it (piece pixels, palette indices of the weight): the face colour over the lettering,
+# the dark plate with its corners cut, and the light edge along its right side and bottom
+PLATE8 = dict(cell=1, tile=6, size=(32, 16), clear=(8, 22, 5, 15), face=2, dark=3, light=1,
+              rows={6: (10, 20), 7: (9, 21), 8: (9, 21), 9: (9, 21), 10: (9, 21), 11: (10, 20)},
+              edge=((21, 6), (22, 7), (22, 8), (22, 9), (22, 10), (21, 11), (9, 11))
+              + tuple((x, 12) for x in range(10, 21)))
+
+
+def patch_plate8(co_bytes, info=None):
+    """-> new jpn/cutobj_local.bin bytes: the weight of entry 8 gets its blank plate back. One piece is shared by every
+    cell that shows the weight, so writing it through cell 1 covers them all."""
+    idl = Idlocal(co_bytes)
+    blob = idl.blob(8)
+    if hashlib.sha256(blob).hexdigest() != NAMES_PLATE_SHA256:
+        raise PlanError("jpn/cutobj_local.bin entry 8 is not what the marker step leaves")
+    o = struct.unpack_from('<3I', blob, 0)
+    B = Bundle(blob[o[0]:o[1]], blob[o[2]:])
+    grid, (bx, by) = B.grid(PLATE8['cell'])
+    piece = [p for p in B.cells[PLATE8['cell']] if p['tile'] == PLATE8['tile']]
+    if len(piece) != 1 or (piece[0]['w'], piece[0]['h']) != PLATE8['size']:
+        raise PlanError('cutobj_local 8: the weight is not the piece this routine knows')
+    px, py = piece[0]['x'] - bx, piece[0]['y'] - by
+    new = grid.copy()
+    x0, x1, y0, y1 = PLATE8['clear']
+    new[py + y0:py + y1 + 1, px + x0:px + x1 + 1] = PLATE8['face']
+    for y, (a, b) in PLATE8['rows'].items():
+        new[py + y, px + a:px + b + 1] = PLATE8['dark']
+    for x, y in PLATE8['edge']:
+        new[py + y, px + x] = PLATE8['light']
+    n = B.write(PLATE8['cell'], grid, new)
+    out, stored = _commit(co_bytes, {8: blob[:o[2]] + B.result()}, 'cutobj_local')
+    if info is not None:
+        info['plate8'] = (n,) + stored[8]
+    return out
+
+
+def patch_hall318(cont_bytes, info=None):
+    """-> new com/upcut.bin bytes: the "Main Hall" of picture 318 becomes "Orphanage", written in place in the entry's
+    own slot (bufcheck check s holds the container to that). lz11.compress() stores it 32 bytes over the slot;
+    lz11.compress_exact() fits it."""
+    import lz11
+    import props
+    t = props.table(cont_bytes)
+    a, b = props.extents(t, len(cont_bytes))[318]
+    dec = props.entry_decoded(cont_bytes, 318)[0]
+    if hashlib.sha256(dec).hexdigest() != NAMES_UPCUT_SHA256:
+        raise PlanError("com/upcut.bin entry 318 is not the fan's picture")
+    grid = up_grid(dec)
+    face = _map_face_names()
+    spec = (1, (104, 152, 36, 48), 'Main Hall', (6, 8))
+    fp = footprint(grid, *spec)
+    x = _block(face, ['Orphanage'], [fp])
+    new, _f, _i = relabel(grid, [spec], 3, [(face, Style(1, 6, 8, 3), [('Orphanage', x, fp['base'])])], 'com/upcut 318')
+    data = up_set(dec, new)
+    st = lz11.compress_exact(data)
+    if len(data) != len(dec) or lz11.decompress(st) != data:
+        raise PlanError('com/upcut.bin entry 318 does not round-trip')
+    if len(st) > b - a:
+        raise PlanError("com/upcut.bin entry 318 would be stored in %d bytes, over the fan's %d" % (len(st), b - a))
+    if info is not None:
+        info['hall318'] = (int((grid != new).sum()), b - a, len(st))
+    return cont_bytes[:a] + st + b'\0' * (b - a - len(st)) + cont_bytes[b:]
+
+
+def patch_box16(co_bytes, info=None):
+    """-> new jpn/cutobj_local.bin bytes: "Costume Trunk" on the sprite of entry 16 (one tile set, cells 40 to 116)
+    becomes Capcom's "Clothes Box", on the same two baselines, in the same face."""
+    idl = Idlocal(co_bytes)
+    blob = idl.blob(16)
+    if hashlib.sha256(blob).hexdigest() != NAMES_SPRITE_SHA256:
+        raise PlanError('cutobj_local entry 16 is not what the earlier steps leave')
+    o = struct.unpack_from('<3I', blob, 0)
+    B = Bundle(blob[o[0]:o[1]], blob[o[2]:])
+    grid, (bx, by) = B.grid(BOX16['cell'])
+    px, py = BOX16['origin'][0] - bx, BOX16['origin'][1] - by
+    w, h = BOX16['size']
+    a = grid[py:py + h, px:px + w]
+    face = _map_face_names()
+    label = set((int(x), int(y)) for y, x in np.argwhere((a == 8) | (a == 9) | (a == 10)))
+    olds = [(10, (0, 47, 9, 20), 'Costume', (9, 8)), (10, (0, 47, 21, 31), 'Trunk', (9, 8))]
+    ink = [rn.ink_mask(a, 10, o_[1]) for o_ in olds]
+    bases, spans = [], []
+    for o_, m in zip(olds, ink):
+        runs = segment(m, o_[1])
+        if len(runs) != len(o_[2]):
+            raise PlanError('cutobj_local 16: %d column runs for %r' % (len(runs), o_[2]))
+        bases.append(collections.Counter(r[3] for r in runs).most_common(1)[0][0])
+        spans.append(runs[0][0] + runs[-1][1])
+    new = a.copy()
+    for (x, y) in label:
+        new[y, x] = _box_ground(x, y)
+    for text, base, span in zip(('Clothes', 'Box'), bases, spans):
+        mask, _ = layout(face, text, (span + 1 - text_width(face, text)) // 2, base)
+        paint(new, mask, Style(10, 9, 8, 7))
+    g2 = grid.copy()
+    g2[py:py + h, px:px + w] = new
+    n = B.write(BOX16['cell'], grid, g2)
+    nb = blob[:o[2]] + B.result()
+    out, stored = _commit(co_bytes, {16: nb}, 'cutobj_local')
+    if info is not None:
+        info['box16'] = (n,) + stored[16]
+    return out
+
+
 def literal_bound(size):
     return size + (size + 7) // 8 + 4
 
@@ -1393,12 +1831,19 @@ def _content(idl, e):
     return b if size & 0x80000000 else b[:size]
 
 
-def _commit(container_bytes, repl, what, larger=None):
+def _commit(container_bytes, repl, what, larger=None, slots=None, exact=()):
     """The container with `repl` ({entry: decoded bytes}) stored as real LZ11 streams in place. Raises unless
     every replaced entry decodes back to what was given at the fan's size, fits in the stored bytes it had (or
-    the literal-only bound for the entries in LARGER), and nothing else changed. -> (bytes, {entry: (was, now)})."""
+    the literal-only bound for the entries in LARGER), and nothing else changed. `slots` gives the bound of an entry
+    whose stored bytes an earlier step already shrank (the fan's size, which is what bufcheck holds it to). Entries in
+    `exact` are stored with lz11.compress_exact().
+    -> (bytes, {entry: (was, now)})."""
     idl = Idlocal(container_bytes)
-    out = rebuild(container_bytes, repl, lz=tuple(sorted(repl)))
+    pack = None
+    if exact:
+        import lz11
+        pack = dict.fromkeys(exact, lz11.compress_exact)
+    out = rebuild(container_bytes, repl, lz=tuple(sorted(repl)), pack=pack)
     back = Idlocal(out)
     order = sorted(range(idl.n), key=lambda i: idl.ents[i][0])
     border = sorted(range(back.n), key=lambda i: back.ents[i][0])
@@ -1410,7 +1855,7 @@ def _commit(container_bytes, repl, what, larger=None):
         was = (idl.ents[order[k + 1]][0] if k + 1 < idl.n else len(container_bytes)) - idl.ents[e][0]
         now = (back.ents[border[kb + 1]][0] if kb + 1 < back.n else len(out)) - back.ents[e][0]
         stored[e] = (was, now)
-        bound = literal_bound(len(repl[e])) if e in (LARGER if larger is None else larger) else was
+        bound = literal_bound(len(repl[e])) if e in (LARGER if larger is None else larger) else (slots or {}).get(e, was)
         if now > bound:
             raise PlanError("%s entry %d would be stored in %d bytes, over its bound %d (the fan's entry holds %d)"
                             % (what, e, now, bound, was))
@@ -1463,9 +1908,22 @@ def patch_idlocal(idl_bytes, fan_idl_bytes, classes=ACTIVE, log=None):
                 if idl.blob(e) != fan.blob(e):
                     raise PlanError("idlocal entry %d is not the fan's" % e)
         repl.update(patch_gourd(idl, faces, info))
+    if 'names' in classes:
+        for g in CLASS_ENTRIES['names']:
+            want = NAMES_INPUT_SHA256.get(g)
+            if (hashlib.sha256(idl.blob(g)).hexdigest() != want) if want else (idl.blob(g) != fan.blob(g)):
+                raise PlanError('idlocal entry %d is not what the earlier steps leave' % g)
+            if idl.blob(RECN_OF.get(g, g - 1)) != fan.blob(RECN_OF.get(g, g - 1)):
+                raise PlanError("idlocal entry %d is not the fan's" % RECN_OF.get(g, g - 1))
+        repl.update(patch_names(idl, fan_idl_bytes, build_faces(fan), info))
     if not repl:
         return idl_bytes, info
-    out, info['stored'] = _commit(idl_bytes, repl, 'idlocal')
+    by_off = sorted(range(fan.n), key=lambda i: fan.ents[i][0])
+    slots = {}
+    for e in CLASS_ENTRIES['names']:
+        k = by_off.index(e)
+        slots[e] = (fan.ents[by_off[k + 1]][0] if k + 1 < fan.n else len(fan_idl_bytes)) - fan.ents[e][0]
+    out, info['stored'] = _commit(idl_bytes, repl, 'idlocal', slots=slots, exact=(328,) if 328 in repl else ())
     log('map pieces and plans (idlocal): %s' % ', '.join('%d decoded %d stored %d (was %d)' % (
         e, len(repl[e]), info['stored'][e][1], info['stored'][e][0]) for e in sorted(repl)))
     return out, info
@@ -1487,6 +1945,23 @@ def apply_to_rom(rom, dumpdir, log=None, any_rom=False, classes=ACTIVE):
         log('map pieces and plans: NOT redrawn, --any-rom given (%s)' % e)
         return rom, False
     rom = title_logo.splice(rom, 'jpn/idlocal.bin', new_id)
+    if 'names' in classes:
+        try:
+            new_co = patch_plate8(patch_box16(rom_file(rom, 'jpn/cutobj_local.bin'), info), info)
+            new_up = patch_hall318(rom_file(rom, 'com/upcut.bin'), info)
+        except (PlanError, RoomNamesError, IOError) as e:
+            if not any_rom:
+                raise PlanError('%s (pass --any-rom to build without the Capcom wording on the map pieces)' % e)
+            log('Clothes Box, weight plate and Orphanage pictures: NOT redrawn, --any-rom given (%s)' % e)
+        else:
+            rom = title_logo.splice(rom, 'jpn/cutobj_local.bin', new_co)
+            rom = title_logo.splice(rom, 'com/upcut.bin', new_up)
+            log('weight plate (cutobj_local 8): %d pixels, stored %d (was %d)' % (
+                info['plate8'][0], info['plate8'][2], info['plate8'][1]))
+            log('Orphanage (com/upcut 318): %d pixels, stored %d of %d' % (
+                info['hall318'][0], info['hall318'][2], info['hall318'][1]))
+            log('Clothes Box (cutobj_local 16): %d pixels, stored %d (was %d)' % (
+                info['box16'][0], info['box16'][2], info['box16'][1]))
     if 'sprite' in classes:
         try:
             with open(os.path.join(dumpdir, 'ds_fan', 'jpn', 'upcut_local.bin'), 'rb') as f:

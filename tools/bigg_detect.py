@@ -17,8 +17,8 @@ The fan sets each strip by hand (the same pair of letters sits one pixel closer 
 farther apart from label to label), so a whole-word template does not match twice;
 a WORD is therefore a chain of letter hits: the letters in order, one index, one
 baseline, 0..5 empty columns between neighbours. A label is a hit when "Grand" is
-chained; the chained "Tower" below it or after it is reported with it. "Tower" alone
-("Tower Plaza") is never a hit.
+chained; the chained "Tower" below it or after it is reported with it. A "Tower" with no
+"Grand" ("Tower Plaza", which Capcom calls the Plaza) is reported too, as "tower alone".
 
     python tools/bigg_detect.py --rom out/x.nds --fan-rom <fan.nds> --out DIR [--prove]
 
@@ -253,6 +253,7 @@ def best_prefix(hits, face, toks):
 
 def find_labels(grid, templates, extra=None):
     """Every "Grand" word of every face in a picture, with the "Tower" that goes with it.
+    A "Tower" no "Grand" goes with is listed as well: dict(face, grand=that word, tower=None, layout='alone').
     -> list of dict(face, grand, tower or None, layout). If `extra` is a dict it collects, for the
     precision figures, the "Tower" words that have no "Grand" (list under 'tower_alone') and the best
     partial "Grand" of a picture that has none (under 'partial', (letters, mean score, face))."""
@@ -274,6 +275,8 @@ def find_labels(grid, templates, extra=None):
             if best:
                 used.add((best[0]['x'], best[0]['base']))
             out.append(dict(face=face, grand=g, tower=best[0] if best else None, layout=best[1] if best else None))
+        lone = [t for t in towers if (t['x'], t['base']) not in used]
+        out += [dict(face=face, grand=t, tower=None, layout='alone') for t in lone]
         if extra is not None:
             for t in towers:
                 if (t['x'], t['base']) not in used:
@@ -363,7 +366,7 @@ def write_tsv(hits, path):
             t = h['tower']
             f.write('%s\t%d\t%s\t%s\t%d\t%d\t%d\t%.3f\t%.3f\t%d/5\t%s\n' % (
                 h['container'], h['entry'], h['view'], h['face'], g['x'], g['base'] - 7, g['v'], g['mean'], g['min'], g['exact'],
-                ('%s %.3f at x=%d base=%d' % (h['layout'], t['mean'], t['x'], t['base'])) if t else 'none'))
+                ('%s %.3f at x=%d base=%d' % (h['layout'], t['mean'], t['x'], t['base'])) if t else (h['layout'] or 'none')))
 
 
 def main():
@@ -392,7 +395,8 @@ def main():
             print(c, 'entries', s['entries'], 'scanned', s['scanned'], 'identical to retail', s['skipped_same'], 'views', s['views'], dict(s['kinds']), 'no view:', sorted(s['noview'].items()))
     for h in hits:
         print('HIT', h['container'], h['entry'], h['view'], h['face'], 'x=%d base=%d' % (h['grand']['x'], h['grand']['base']),
-              'mean %.3f' % h['grand']['mean'], 'tower' if h['tower'] else 'NO-TOWER')
+              'mean %.3f' % h['grand']['mean'],
+              'TOWER-ALONE' if h['layout'] == 'alone' else 'tower' if h['tower'] else 'NO-TOWER')
 
 
 if __name__ == '__main__':

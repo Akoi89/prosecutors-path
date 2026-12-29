@@ -26,44 +26,25 @@ Two different checks, by prompt kind:
   catalog being told - so it compares both to the fan ROM's own and fails on
   any difference.
 
-    python audits/audit_hotspots.py [rom.nds] [fan_rom.nds]
+    python audits/audit_hotspots.py [rom.nds] [fan_rom.nds or fan spt.bin]
+
+SCOPE - what this does NOT look at:
+  * Prompts whose close-up is a com/upcut.bin picture.
+  * For the nine photo and map prompts, whether the thing asked about is still
+    under its rectangle: only that picture and rectangle did not change outside
+    the re-lettered label boxes. What is painted inside those boxes is not read.
 """
 import os as _os
 import sys as _sys
 
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
-
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it as the '
-                         'second argument')
-    return rom
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
 import struct
 import sys
 
-import txtcut
-import nitro
-from inject import file_id                    # noqa: E402
-
-OURS_ROM = sys.argv[1] if len(sys.argv) > 1 else _default_built()
-FAN_ROM = sys.argv[2] if len(sys.argv) > 2 else _default_fan()
+import txtcut                                                 # noqa: E402
+import nitro                                                  # noqa: E402
 
 # local upcut_local entry -> cutdata slot, for the nine {E160} point-at
 # prompts whose close-up is a jpn/upcut_local.bin picture (container 0x5003)
@@ -82,10 +63,7 @@ TEXT_AREA_INDEX = 0        # {E161 0,6} - the correct-answer branch
 
 
 def read_file(rom, path):
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, path)
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
+    return A.file_of(rom, path, 'the ROM')
 
 
 def decode_image(gfx):
@@ -269,25 +247,29 @@ def check_picture_prompts(ours, fan, log):
 
 
 def main():
-    ours = open(OURS_ROM, 'rb').read()
-    fan = open(FAN_ROM, 'rb').read()
-    log = print
-    print('ours: %s' % OURS_ROM)
-    print('fan:  %s' % FAN_ROM)
+    ours_path = _os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else A.default_built()
+    fan_path = _os.path.abspath(A.fan_rom(sys.argv[2] if len(sys.argv) > 2 else None))
+    ours, fan = A.read(ours_path), A.read(fan_path)
+    # tools/txtcut.py reads dump/ by relative path
+    _os.chdir(A.REPO)
+    print('ours: %s' % ours_path)
+    print('fan:  %s' % fan_path)
     print()
     fail = []
-    fail += check_text_prompt(ours, log)
+    text = check_text_prompt(ours, print)
+    fail += ['slot %d (entry 247 str 4): %s' % (TEXT_SLOT, f) for f in text]
     print()
-    fail += check_picture_prompts(ours, fan, log)
+    pictures = check_picture_prompts(ours, fan, print)
+    fail += pictures
     print()
+    A.compared('point-at prompts', 1 + len(PICTURE_PROMPTS), 10)
     if fail:
-        print('FAIL:')
         for f in fail:
-            print('  - %s' % f)
+            print('BAD %s' % f)
         return 1
     print('all ten local-image point-at prompts OK')
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    A.guard(main)

@@ -100,6 +100,203 @@ def cut_with(cd, blob):
     return bytes(table) + bytes(body)
 
 
+def slot(container, t, e):
+    """(start, end) of a live entry: it ends where the next live one begins (empty slots may point anywhere)."""
+    a = t[e][0]
+    return a, min([o for o, s in t if s & 0x7FFFFFFF and o > a] + [len(container)])
+
+
+def set_entry(container, e, dec):
+    """The container with entry e holding `dec` (a literal-only stream where the table says LZ11), later slots moved."""
+    t = bufcheck._table(container)
+    a, b = slot(container, t, e)
+    size = t[e][1]
+    st = dec
+    if size & 0x80000000:
+        st = bytes([0x11]) + len(dec).to_bytes(3, 'little') + b''.join(b'\0' + dec[k:k + 8] for k in range(0, len(dec), 8))
+    st += bytes(-len(st) % 4)
+    out = bytearray(container[:a] + st + container[b:])
+    for i, (off, s) in enumerate(t):
+        struct.pack_into('<II', out, i * 8, off + len(st) - (b - a) if off >= b else off, s)
+    return bytes(out)
+
+
+def get_entry(container, e):
+    t = bufcheck._table(container)
+    a, b = slot(container, t, e)
+    size = t[e][1]
+    return lz11.decompress(container[a:b]) if size & 0x80000000 else container[a:a + (size & 0x7FFFFFFF)]
+
+
+def paint(dec, share=1.0, value=0x11):
+    """The entry with the last `share` of its picture's pixel bytes set to one value."""
+    p = dec.find(b'RAHC')
+    size, off = struct.unpack_from('<II', dec, p + 24)
+    n = int(size * share)
+    end = p + 8 + off + size
+    return dec[:end - n] + bytes([value]) * n + dec[end:]
+
+
+def flip(data, at, value=None):
+    out = bytearray(data)
+    out[at] = out[at] ^ 0x55 if value is None else value
+    return bytes(out)
+
+
+def test_finished_rom(rom, dumpdir):
+    """Checks u to y (the ones that compare with the fan's files), each on a mutated copy in memory."""
+    def fan(path):
+        with open(os.path.join(dumpdir, 'ds_fan', *path.split('/')), 'rb') as f:
+            return f.read()
+
+    built = {p: bufcheck.rom_file(rom, p) for p in bufcheck.SWEEP + ('jpn/spt.bin', 'com/cutdata.bin', 'com/kenji2_sound.sdat')}
+
+    print('u. script file against the fan\'s')
+    spt, fspt = built['jpn/spt.bin'], fan('jpn/spt.bin')
+    bufcheck.check_spt_fan(spt, fspt)
+    t = bufcheck._table(spt)
+    must_raise('entry 342 altered', lambda: bufcheck.check_spt_fan(flip(spt, t[342][0] + t[342][1] - 6), fspt),
+               expect="not the fan's bytes")
+    must_raise('two slots on one entry', lambda: bufcheck.check_spt_fan(
+        spt[:21 * 8] + spt[22 * 8:23 * 8] + spt[22 * 8:], fspt), expect='share their bytes')
+    bad = bytearray(spt)
+    struct.pack_into('<H', bad, t[76][0] + 16 + 8 * 4 + 4, 0xFFFF)
+    must_raise('entry 76: a row offset of 0xFFFF', lambda: bufcheck.check_spt_fan(bytes(bad), fspt), expect='entry 76')
+
+    print('v. description rows')
+    ents = bufcheck.spt_entries(spt)
+    hit = next((r for r, _a, _n, u in all_strings(ents[432], ds=True) if bufcheck.plain_units(u) > 80 and 0x0A in u), None)
+    one_line = replace_row(ents[432], hit, lambda u: [0x78 if v == 0x0A else v for v in u])
+    must_raise('entry 432: a description on one line', lambda: bufcheck.check_desc_rows({**ents, 432: one_line}),
+               expect='description 432')
+
+    print('w. cutdata')
+    cd, fcd = built['com/cutdata.bin'], fan('com/cutdata.bin')
+    bufcheck.check_cutdata_slots(cd, fcd)
+    five = get_entry(cd, 10)
+    must_raise('cutdata 10 declares 5 more records', lambda: bufcheck.check_cutdata_slots(
+        set_entry(cd, 10, flip(five, 4, five[4] + 5)), fcd), expect='records')
+    must_raise('cutdata 10 data changed', lambda: bufcheck.check_cutdata_slots(
+        set_entry(cd, 10, flip(five, len(five) - 1)), fcd), expect="not the fan's data")
+    must_raise('cutdata 10 pointing at 11', lambda: bufcheck.check_cutdata_slots(
+        cd[:80] + cd[88:96] + cd[88:], fcd), expect='same place')
+
+    print('x. picture containers')
+
+    def sweep(name, e, dec):
+        return lambda: bufcheck.check_sweep(name, set_entry(built[name], e, dec), fan(name))
+
+    def now(name, e):
+        return get_entry(built[name], e)
+
+    for name in bufcheck.SWEEP:
+        bufcheck.check_sweep(name, built[name], fan(name))
+    d = now('jpn/logic_keyword_local.bin', 5)
+    must_raise('logic card 5 header byte', sweep('jpn/logic_keyword_local.bin', 5, flip(d, d.find(b'RGCN') + 7)),
+               expect='graphic header')
+    for name, e in (('jpn/logic_keyword_local.bin', 60), ('jpn/title_local.bin', 0), ('jpn/opening_local.bin', 13),
+                    ('jpn/upcut_local.bin', 8), ('jpn/opening_local.bin', 0)):
+        if name == 'jpn/logic_keyword_local.bin' and get_entry(fan(name), e) == now(name, e):
+            raise SystemExit('test setup: %s %d is the fan\'s' % (name, e))
+        must_raise('%s %d painted one colour' % (name[4:-4], e), sweep(name, e, paint(now(name, e))), expect='is blank')
+    must_raise('upcut_local 8 second half one colour', sweep('jpn/upcut_local.bin', 8, paint(now('jpn/upcut_local.bin', 8), 0.5)),
+               expect='parts of the picture are one colour')
+    tp = now('jpn/title_local.bin', 1)
+    p = tp.find(b'TTLP')
+    size, off = struct.unpack_from('<II', tp, p + 16)
+    must_raise('palette title_local 1 one colour', sweep('jpn/title_local.bin', 1, tp[:p + 8 + off] + bytes([0x1F, 0]) * (size // 2)
+                                                         + tp[p + 8 + off + size:]), expect='colours of the palette are the same')
+    pal = now('jpn/upcut_local.bin', 9)
+    p = pal.find(b'TTLP')
+    size, off = struct.unpack_from('<II', pal, p + 16)
+    at, half = p + 8 + off, size // 2
+    for where, a in (('first', at), ('second', at + half)):
+        must_raise('palette upcut_local 9, %s half black' % where,
+                   sweep('jpn/upcut_local.bin', 9, pal[:a] + bytes(half) + pal[a + half:]), expect='is black')
+    for name, e in (('jpn/idlocal.bin', 20), ('jpn/upcut_local.bin', 12)):
+        must_raise('%s %d (not redrawn) quarter painted' % (name[4:-4], e), sweep(name, e, paint(get_entry(fan(name), e), 0.25)),
+                   expect='no step redraws it')
+    f = fan('jpn/upcut_local.bin')
+    cut = set_entry(built['jpn/upcut_local.bin'], 8, now('jpn/upcut_local.bin', 8))
+    q = bufcheck._table(cut)
+    bad = bytearray(cut)
+    struct.pack_into('<I', bad, 9 * 8, q[9][0] - 600)
+    must_raise('upcut_local 8 cut 600 bytes short', lambda: bufcheck.check_sweep('jpn/upcut_local.bin', bytes(bad), f),
+               expect='upcut_local.bin entry 8')
+    font = bufcheck.rom_file(rom, 'com/font.bin')
+    at = rom.find(font)
+    must_raise('an untouched file altered', lambda: bufcheck.check_untouched(flip(rom, at + 64), dumpdir),
+               expect="com/font.bin is not the fan's file")
+
+    model = now('jpn/modelitemlocal.bin', 1)
+    import bag_tex
+    bag = bag_tex.parse(model)['textures']['bag_01']
+    must_raise('modelitemlocal 1: texture bag_01 one value', sweep(
+        'jpn/modelitemlocal.bin', 1, model[:bag['off']] + bytes([7]) * bag['size'] + model[bag['off'] + bag['size']:]),
+        expect='texture bag_01 is blank')
+    screen = now('jpn/title_local.bin', 2)
+    p = screen.find(b'NRCS')
+    size = struct.unpack_from('<I', screen, p + 16)[0]
+    # the first two places stay, so the header comparison passes and the map rule is the one that has to see it
+    must_raise('title_local 2: screen map of one tile', sweep(
+        'jpn/title_local.bin', 2, screen[:p + 24] + struct.pack('<H', 1) * (size // 2 - 2) + screen[p + 20 + size:]),
+        expect='screen map hold one tile')
+    must_raise('idlocal 25 as the fan has it (no "Commence" halves)', lambda: bufcheck.check_commence(
+        get_entry(fan('jpn/idlocal.bin'), 25)), expect='has no tiles')
+
+    print('y. sound, banner and code')
+    snd, fsnd = built['com/kenji2_sound.sdat'], fan('com/kenji2_sound.sdat')
+    bufcheck.check_sound(snd, fsnd)
+    fat = struct.unpack_from('<I', snd, 0x20)[0]
+    files = [struct.unpack_from('<II', snd, fat + 12 + 16 * i) for i in range(struct.unpack_from('<I', snd, fat + 8)[0])]
+    o, n = files[bufcheck.SOUND_CHANGED[0]]
+    s = o + struct.unpack_from('<I', snd, o + 0x3C)[0]                       # its first sample
+    end = o + n
+
+    def sound(data):
+        return lambda: bufcheck.check_sound(data, fsnd)
+
+    must_raise('a silent sample', sound(snd[:s + 12] + bytes(end - s - 12) + snd[end:]), expect='silent?')
+    must_raise('loop flag set', sound(flip(snd, s + 1, 1)), expect='loop flag')
+    must_raise('sample rate 1 Hz', sound(snd[:s + 2] + b'\x01\x00' + snd[s + 4:]), expect='sample rate')
+    must_raise('sample length + 1000', sound(snd[:s + 8] + struct.pack('<I', struct.unpack_from('<I', snd, s + 8)[0] + 1000)
+                                             + snd[s + 12:]), expect='does not end')
+    sq = next(o for o, _n in files if snd[o:o + 4] == b'SSEQ')
+    must_raise('a sequence (SSEQ) altered', sound(flip(snd, sq + 0x1C)), expect='rewrites only')
+    info = struct.unpack_from('<I', snd, 0x18)[0]
+    must_raise('32 bytes of the INFO block', sound(snd[:info + 64] + bytes([0xAA]) * 32 + snd[info + 96:]), expect='INFO block')
+    must_raise('no voice changed (the fan\'s own sound file)', sound(fsnd[:8] + struct.pack('<I', len(fsnd)) + fsnd[12:]),
+               expect='0 files changed')
+    b = struct.unpack_from('<I', rom, 0x68)[0]
+    must_raise('banner icon byte', lambda: bufcheck.check_banner(flip(rom, b + 0x40)), expect='CRC')
+    from banner import crc16
+    for what, off, expect in (('icon', 0x40, 'icon'), ('title', 0x340, 'title')):
+        block = bytearray(rom[b:b + 0x840])
+        if off < 0x240:
+            block[off] ^= 0x55
+        else:
+            block[off:off + 2] = bytes(2)
+        struct.pack_into('<H', block, 2, crc16(bytes(block[0x20:0x840])))
+        must_raise('banner %s changed, CRC redone' % what,
+                   lambda block=bytes(block): bufcheck.check_banner(rom[:b] + block + rom[b + 0x840:]), expect=expect)
+    block = bytearray(rom[b:b + 0x840])
+    block[0x40] ^= 0x55
+    struct.pack_into('<H', block, 2, crc16(bytes(block[0x20:0x840])))
+    other = rom[:b] + bytes(block) + rom[b + 0x840:]
+    bufcheck.check_banner(rom, rom)
+    bufcheck.check_banner(other, other)          # a fan ROM with another icon: it is the one compared with
+    must_raise('banner icon not the given fan ROM\'s', lambda: bufcheck.check_banner(rom, other), expect='icon')
+    bufcheck.check_code(rom)
+    arm9 = struct.unpack_from('<I', rom, 0x20)[0]
+    must_raise('an arm9 byte', lambda: bufcheck.check_code(flip(rom, arm9 + 0x4000)), expect='code')
+    table = struct.unpack_from('<I', rom, 0x50)[0]
+    fid = struct.unpack_from('<I', rom, table + 24)[0]
+    ov = struct.unpack_from('<I', rom, struct.unpack_from('<I', rom, 0x48)[0] + 8 * fid)[0]
+    must_raise('an overlay byte', lambda: bufcheck.check_code(flip(rom, ov + 16)), expect='code')
+    must_raise('an arm9 byte, against the fan ROM itself', lambda: bufcheck.check_code(flip(rom, arm9 + 0x4000), rom),
+               expect='code')
+
+
 def main(rom_path, dumpdir='dump'):
     rom = open(rom_path, 'rb').read()
     fan = open(os.path.join(dumpdir, 'ds_fan', 'jpn', 'idlocal.bin'), 'rb').read()
@@ -108,6 +305,13 @@ def main(rom_path, dumpdir='dump'):
     ents = bufcheck.spt_entries(spt)
 
     print('a. spt need')
+    for what, new in (('emptied', b'\0\0\0\0'), ('emptied to nothing', b'')):
+        d_ = dict(ents)
+        d_[76] = new
+        must_raise('script entry 76 %s' % what, lambda: bufcheck.check_spt_need(d_), expect='entry 76 is missing')
+    d_ = dict(ents)
+    del d_[76]
+    must_raise('script entry 76 missing', lambda: bufcheck.check_spt_need(d_), expect='entry 76 is missing')
     e = bytearray(ents[5])
     h = struct.unpack_from('<H', e, 8)[0]
     struct.pack_into('<H', e, 8, 0x1000)                      # header hint of entry 5 -> 0x1000
@@ -164,6 +368,18 @@ def main(rom_path, dumpdir='dump'):
     lit = rebuild(idl, {25: Idlocal(idl).blob(25)})
     must_raise('entry 25 stored literal-only', lambda: bufcheck.check_blobs(spt, lit, cut, fan), expect='over the 16384 limit')
     must_raise('idlocal one entry short', lambda: bufcheck.check_idlocal(idl[:0] + struct.pack('<I', 8 * (len(t) - 1)) + idl[4:(len(t) - 1) * 8] + idl[len(t) * 8:], fan), expect='entries, the fan has')
+
+    print('z. "Commence" cut between its two halves (idlocal 25)')
+    b25 = bytearray(Idlocal(idl).blob(25))
+    rgcn = struct.unpack_from('<I', b25, 8)[0]
+    char = b25.index(b'RAHC', rgcn)
+    data = char + 8 + struct.unpack_from('<I', b25, char + 8 + 20)[0]
+    mapping = struct.unpack_from('<I', b25, struct.unpack_from('<I', b25, 0)[0] + 24 + 8)[0]
+    unit = 32 * (1 << (mapping & 3))
+    for ty in range(2, 6):                                             # fill on the last column of field 192
+        for y in range(8):
+            b25[data + 192 * unit + (ty * 8 + 7) * 32 + y * 4 + 3] = 0x10 | (b25[data + 192 * unit + (ty * 8 + 7) * 32 + y * 4 + 3] & 15)
+    must_raise('letter fill on the cut', lambda: bufcheck.check_commence(bytes(b25)), expect='through a letter')
 
     print('d2. Promise Notebook title strip (idlocal entry 172, real LZ11 bound by its literal-only size)')
     ext172 = bufcheck._extents(t, len(idl))[172]
@@ -660,15 +876,15 @@ def main(rom_path, dumpdir='dump'):
     must_raise('upcut picture no longer an RGCN', lambda: bufcheck.check_item_pics(
         cs.rebuild(built_up, {e0: bytes(bad)}, lz=(e0,)), fan_up), expect='has no RGCN part')
     big = bufcheck.ITEM_UPCUT_BIG
-    must_raise('keycard log picture %d decoded one byte longer' % big[0], lambda: bufcheck.check_item_pics(
+    must_raise('cg_names picture %d decoded one byte longer' % big[0], lambda: bufcheck.check_item_pics(
         cs.rebuild(built_up, {big[0]: content(big[0]) + b'\0'}, lz=(big[0],)), fan_up), expect='table field')
-    must_raise('keycard log picture %d header changed (outside the tile data)' % big[1], lambda: bufcheck.check_item_pics(
+    must_raise('cg_names picture %d header changed (outside the tile data)' % big[1], lambda: bufcheck.check_item_pics(
         cs.rebuild(built_up, {big[1]: head_flip(content(big[1]))}, lz=(big[1],)), fan_up), expect='outside its tile data')
     bad = bytearray(built_up)
     struct.pack_into('<I', bad, big[1] * 8 + 4, 0x80000000 | (bufcheck.UPCUT_FIXED_CAP + 1))
-    must_raise('keycard log picture %d over the picture buffer' % big[1], lambda: bufcheck.check_item_pics(
+    must_raise('cg_names picture %d over the picture buffer' % big[1], lambda: bufcheck.check_item_pics(
         bytes(bad), fan_up), expect='picture buffer')
-    must_raise('keycard log picture %d stream cut short' % big[0], lambda: bufcheck.check_item_pics(
+    must_raise('cg_names picture %d stream cut short' % big[0], lambda: bufcheck.check_item_pics(
         slot_cut(built_up, big[0], 1000), fan_up), expect='does not decode')
     built_lk = bufcheck.rom_file(rom, 'com/logic_keyword.bin')
     fan_lk = open(os.path.join(dumpdir, 'ds_fan', 'com', 'logic_keyword.bin'), 'rb').read()
@@ -987,11 +1203,11 @@ def main(rom_path, dumpdir='dump'):
             must_raise('%s %d stream does not fit the fan\'s slot (literal-only, cut at the slot)' % (cont, e),
                        lambda: bufcheck.check_signs(cont, sput(built_s, e, lit[:b - a]), fan_s), expect='does not decode')
             must_raise('%s %d decoded one byte longer (its stream declares it)' % (cont, e), lambda: bufcheck.check_signs(
-                cont, sput(built_s, e, lz11.compress(d + bytes(1))), fan_s), expect='stream declares')
+                cont, sput(built_s, e, lz11.compress_exact(d + bytes(1))), fan_s), expect='stream declares')
             hd = bytearray(d)
             hd[0x18] ^= 1
             must_raise('%s %d RGCN header changed' % (cont, e), lambda: bufcheck.check_signs(
-                cont, sput(built_s, e, lz11.compress(bytes(hd))), fan_s), expect='outside its pixel data')
+                cont, sput(built_s, e, lz11.compress_exact(bytes(hd))), fan_s), expect='outside its pixel data')
             bad4 = bytearray(built_s)
             struct.pack_into('<I', bad4, e * 8 + 4, ts[e][1] & 0x7FFFFFFF)
             must_raise('%s %d LZ flag cleared in the table' % (cont, e), lambda: bufcheck.check_signs(cont, bytes(bad4), fan_s),
@@ -1022,6 +1238,7 @@ def main(rom_path, dumpdir='dump'):
     must_raise('entry %d row %d: {E102} put straight after {E101}<FFFF>' % (ti, tr), lambda: bufcheck.check_blobs(
         swap_entry(spt, ti, replace_row(ents_t[ti], tr, lambda u: u[:tk + 3] + [0xE102] + u[tk + 3:])), idl, cut, fan),
         expect='closed straight away by {E102}')
+    test_finished_rom(rom, dumpdir)
     print('all negative tests raised, boundary cases passed')
 
 

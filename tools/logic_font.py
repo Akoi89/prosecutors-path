@@ -188,8 +188,10 @@ def _harvest(E, cards_of, style, keys):
     for ch in glyphs:
         before = collections.Counter(); after = collections.Counter()
         for (a, b), c in pair.items():
-            if b == ch: before.update(c)
-            if a == ch: after.update(c)
+            # a gap beside an apostrophe is the apostrophe's own (it stands 3 px clear on both sides), not the
+            # letter's: the fan's one "y'" (Knightley's) set every "y" 3 px from the next letter ("Key card")
+            if b == ch and (a != "'" or ch == "'"): before.update(c)
+            if a == ch and (b != "'" or ch == "'"): after.update(c)
         bb = before.most_common(1)[0][0] if before else letter
         aa = after.most_common(1)[0][0] if after else letter
         if bb != letter or aa != letter:

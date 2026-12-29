@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Planted-fault tests for the picture routines of tools/plan_labels.py, gallery_art.py, board_temps.py and the
-detectors of tools/plan_detect.py.
+detectors of tools/plan_detect.py, for the yard highlight and for the input check of tools/cg_names.py.
     python tools/test_plan_art.py <built rom> [dump folder]
 Every fault below must be refused or reported; the script raises if one is accepted."""
 import os
@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import numpy as np
 import plan_labels as pl
 import plan_detect as pd
+import cg_names
 import gallery_art
 import board_temps
 from nitro import nclr
@@ -139,6 +140,64 @@ def main(rom_path, dumpdir='dump'):
         if bool(got) != expect:
             raise SystemExit('FAILED: Palace template on %s: %s' % (label, got))
         print('  Palace template on %s: %s' % (label, 'found' if got else 'not found'))
+    # the yard highlight of the prison plan: its holes must be the label of the plan under it
+    built_co = rom_file(rom, 'jpn/cutobj_local.bin')
+    if pl.highlight_problems(built_co, built_up):
+        raise SystemExit('FAILED: the yard highlight does not fit the built plan: %r' % pl.highlight_problems(built_co, built_up))
+    print('  the yard highlight fits the built plan')
+    must_report("highlight: the fan's Courtyard holes under the new plan", pl.highlight_problems(fan_co, built_up))
+    must_report("highlight: the new holes over the fan's plan", pl.highlight_problems(built_co, fan_up))
+    blob, off, bundle = pl._bundle4(built_co)
+    grid, px, py = pl._highlight_grid(bundle)
+    holed = grid.copy()
+    holed[80 - pl.HIGHLIGHT4['origin'][1] + py, 180 - pl.HIGHLIGHT4['origin'][0] + px] = 0
+    bundle.write(pl.HIGHLIGHT4['cell'], grid, holed)
+    must_report('highlight: a hole away from the label', pl.highlight_problems(
+        rebuild(built_co, {4: blob[:off[2]] + bundle.result()}, lz=(4,)), built_up))
+    covered = grid.copy()
+    ys, xs = np.where(grid[py:py + pl.HIGHLIGHT4['size'][1], px:px + pl.HIGHLIGHT4['size'][0]] == 0)
+    k = next(i for i in range(len(ys)) if 61 <= ys[i] + pl.HIGHLIGHT4['origin'][1] <= 71 and 156 <= xs[i] + pl.HIGHLIGHT4['origin'][0] <= 207)
+    covered[ys[k] + py, xs[k] + px] = pl.HIGHLIGHT4['solid']
+    blob, off, bundle = pl._bundle4(built_co)
+    bundle.write(pl.HIGHLIGHT4['cell'], grid, covered)
+    must_report('highlight: one label pixel covered', pl.highlight_problems(
+        rebuild(built_co, {4: blob[:off[2]] + bundle.result()}, lz=(4,)), built_up))
+    must_raise('highlight: patched twice', pl.PlanError, lambda: pl.patch_highlight(built_co, fan_co, built_up, fan_up), "is not the fan's")
+    must_raise('highlight: the plan still says Courtyard', pl.PlanError, lambda: pl.patch_highlight(fan_co, fan_co, fan_up, fan_up), 'Yard')
+    # the plans lettered with Capcom's Elevator, Hall and Garden: the old words are found in the fan's pictures only
+    old = {(238, 'Lift'), (100, 'EV'), (100, 'Patio'), (100, 'Gardens')}
+    words = [w for w in pl.DETECT_WORDS if w[0] == 'plan' and w[1] in set(t for _e, t in old)]
+    for label, up, expect in (('the fan pictures', fan_up, old), ('the built pictures', built_up, set())):
+        hits = pd.scan(built_id, templates, words, Idlocal(fan_id), (up, up))
+        got = set((int(h[0].split()[1]), h[1]) for h in hits if h[0].startswith(('upcut_local 100 ', 'upcut_local 238 ')))
+        if got != expect:
+            raise SystemExit('FAILED: old words on %s 100 and 238: %s' % (label, sorted(got)))
+        print('  old words of plans 100 and 238 on %s: %d of 4' % (label, len(got)))
+    # cg_names erases its boxes without looking at what is in them, so it must refuse a picture that is not the fan's
+    print('cg_names (upcut_local 100, 210, 242)')
+    with tempfile.TemporaryDirectory() as t:
+        def names(container, any_rom=False):
+            src = os.path.join(t, 'in.bin')
+            open(src, 'wb').write(container)
+            return cg_names.build(src, os.path.join(t, 'o'), any_rom)
+        _out, repl, _log = names(fan_up)
+        btab = pl.up_table(built_up)
+        for e in sorted(cg_names.EDITS):
+            if repl[e] != btab[e]:
+                raise SystemExit('FAILED: upcut_local %d of the ROM is not what cg_names draws on the fan picture' % e)
+        print("  the ROM's three pictures are what cg_names draws on the fan's")
+        wall = with_picture(fan_up, 100, lambda g: g.__setitem__((np.s_[46:57], 130), 1))
+        must_raise('a wall through the lift of 100', cg_names.CgNamesError, lambda: names(wall), "is not the fan's picture")
+        must_raise('100 lettered twice', cg_names.CgNamesError, lambda: names(built_up), "is not the fan's picture")
+        must_raise('one pixel of 242 changed', cg_names.CgNamesError,
+                   lambda: names(with_picture(fan_up, 242, lambda g: g.__setitem__((191, 200), 1))), "entry 242 is not the fan's picture")
+        pal101 = bytearray(pl.up_table(fan_up)[101])
+        pal101[-1] ^= 1
+        must_raise('the palette of 100 changed', cg_names.CgNamesError, lambda: names(rebuild(fan_up, {101: bytes(pal101)})), "entry 100 is not the fan's picture")
+        _out, repl, log = names(wall, True)
+        if sorted(repl) != [210, 242] or not any('NOT re-lettered' in l for l in log):
+            raise SystemExit('FAILED: cg_names with any_rom on a changed 100: %s' % sorted(repl))
+        print('  with any_rom the changed 100 is left alone and logged')
     print('all faults refused or reported')
 
 

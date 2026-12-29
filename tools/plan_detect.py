@@ -23,6 +23,7 @@ with it, any hit exits 1.
 """
 import sys, os, struct, collections, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import work   # noqa: E402
 import numpy as np
 import cv2
 import room_names as rn
@@ -133,21 +134,21 @@ def pictures(idl_bytes, fan_idl=None):
     out = []
     for g in sorted(set(e for es in pl.CLASS_ENTRIES.values() for e in es)):
         for k in (0, 1):
-            try:
-                lab = 'idlocal %d c%d' % (g, k)
-                if fan_idl is not None and idl.blob(g) == fan_idl.blob(g):
-                    lab += ' (UNCHANGED)'
-                out.append((lab, view_grid(idl, g, k)))
-            except Exception:
-                pass
+            if k >= len(pl._bundle(idl, g).cells):
+                continue
+            lab = 'idlocal %d c%d' % (g, k)
+            if fan_idl is not None and idl.blob(g) == fan_idl.blob(g):
+                lab += ' (UNCHANGED)'
+            out.append((lab, view_grid(idl, g, k)))      # a picture that does not decode stops the run
     return out
 
 
 def up_pictures(up_bytes, fan_up_bytes):
-    """-> list of (label, grid) of the plan pictures of upcut_local, marked UNCHANGED where the build left them."""
+    """-> list of (label, grid) of the plan pictures of upcut_local, marked UNCHANGED where the build left them
+    (100, the contest venue's plan, is lettered by tools/cg_names.py)."""
     tab, ftab = pl.up_table(up_bytes), pl.up_table(fan_up_bytes)
     out = []
-    for e in pl.PLAN_ENTRIES:
+    for e in sorted(pl.PLAN_ENTRIES + (100,)):
         lab = 'upcut_local %d' % e + (' (UNCHANGED)' if tab[e] == ftab[e] else '')
         out.append((lab, pl.up_grid(tab[e])))
     return out
@@ -254,8 +255,8 @@ def turned_hallway(idl_bytes, faces):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--rom', required=True)
-    ap.add_argument('--fan-dir', default='dump/ds_fan')
-    ap.add_argument('--jp-dir', default='dump/ds_jp')
+    ap.add_argument('--fan-dir', default=work('dump', 'ds_fan'))
+    ap.add_argument('--jp-dir', default=work('dump', 'ds_jp'))
     ap.add_argument('--expect-none', action='store_true')
     a = ap.parse_args()
     fan = Idlocal(open(os.path.join(a.fan_dir, 'jpn', 'idlocal.bin'), 'rb').read())
@@ -273,14 +274,17 @@ def main():
             lab.endswith('leaflet') and pl.up_table(rom_file(rom, 'jpn/upcut_local.bin'))[pl.GALLERY_ENTRY] == pl.up_table(fan_up)[pl.GALLERY_ENTRY]) else ''
         found += [(lab + un, p, dict(x=0, x_end=0, base=0, v=0, mean=1.0)) for p in probs]
     found += turned_hallway(rom_file(rom, 'jpn/idlocal.bin'), pl.build_faces(fan))
+    found += [('cutobj_local 4 yard highlight', p, dict(x=0, x_end=0, base=0, v=0, mean=1.0))
+              for p in pl.highlight_problems(rom_file(rom, 'jpn/cutobj_local.bin'), rom_file(rom, 'jpn/upcut_local.bin'))]
     for label, text, w in sorted(found, key=lambda f: (f[0], f[1], f[2]['x'])):
         print('%-18s %-12s x %3d-%3d base %3d index %2d mean %.3f' % (label, text, w['x'], w['x_end'], w['base'], w['v'], w['mean']))
-    live = [f for f in found if 'UNCHANGED' not in f[0]]
+    # an old word in a picture the build left as the fan had it is a miss like any other, not something to drop
+    live = list(found)
     left = [f for f in live if ((f[0], f[1]) in pl.KNOWN_LEFT and int(f[0].split()[1]) not in (pl.UP_LARGER if f[0].startswith('upcut_local') else pl.LARGER))
-            or (f[0], f[1]) in pl.DETECT_IGNORE]
+            or (f[0], f[1]) in pl.DETECT_IGNORE or (f[0], f[1], f[2]['x'], f[2]['base']) in pl.DETECT_IGNORE_AT]
     live = [f for f in live if f not in left]
-    print('%d old-wording hits: %d in pictures this build leaves as the fan had them, %d known and left on purpose '
-          '(plan_labels.KNOWN_LEFT: over the stored size of that entry in the fan ROM; plan_labels.DETECT_IGNORE: a new word that contains the old letters), %d to fix' % (len(found), len(found) - len(live) - len(left), len(left), len(live)))
+    print('%d old-wording hits (%d of those to fix are in pictures this build leaves as the fan had them): %d known and left on purpose '
+          '(plan_labels.KNOWN_LEFT: over the stored size of that entry in the fan ROM; plan_labels.DETECT_IGNORE: a new word that contains the old letters), %d to fix' % (len(found), sum('UNCHANGED' in f[0] for f in live), len(left), len(live)))
     return 1 if (live and a.expect_none) else 0
 
 

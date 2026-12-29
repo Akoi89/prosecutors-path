@@ -184,6 +184,31 @@ def _fan_age_line(u):
     s = ''.join(chr(v - 0xFF01 + 0x21) if 0xFF01 <= v <= 0xFF5E else ' ' for v in out)
     return out if s.startswith('Age') else None
 
+# Profiles whose header gives an age the game should not: (bank, string) -> (the field as
+# the fan wrote it, Capcom's field for that profile, from gk2_item_name_en). The dead
+# read "Deceased" there (Japanese 故人), and "???" reads "Age: ??" (Japanese ？？？).
+AGE_FIELDS = {
+    (432, 290): ('Age: dead', 'Deceased'),
+    (432, 304): ('Age: 17', 'Age: ??'),
+    (432, 332): ('Age: dead', 'Deceased'),
+    (432, 334): ('Age: dead', 'Deceased'),
+}
+
+def _age_field(line, old, new):
+    """The fan's header line with its age field replaced, padded so that 'Gender' stays
+    in the same column. Stops the build when the line does not start with `old`."""
+    # 0xFF3F is the game's space, and sits inside the full-width letters' range
+    s = ''.join(' ' if v == 0xFF3F else chr(v - 0xFEE0) if 0xFF01 <= v <= 0xFF5E else ' ' for v in line)
+    if not s.startswith(old + ' '):
+        raise SystemExit('AGE_FIELDS: the header does not start with %r: %r' % (old, s))
+    rest = s[len(old):]
+    spaces = len(rest) - len(rest.lstrip(' '))
+    width = desc_font()[0]
+    units = lambda t: [0xFF3F if c == ' ' else ord(c) + 0xFEE0 for c in t]
+    px = lambda t: sum(width(chr(v)) for v in units(t))
+    n = max(1, int(round((px(old) + spaces * px(' ') - px(new)) / px(' '))))
+    return units(new) + [0xFF3F] * n + list(line[len(old) + spaces:])
+
 def patch_entry(ds_entry, jp_src, lookup, box='detailMsg', bank=None):
     """Substitute official English into a DS entry, aligned by the JP source file.
     Returns (bytes, replaced_count, condensed_stats) - condensed_stats is
@@ -191,7 +216,10 @@ def patch_entry(ds_entry, jp_src, lookup, box='detailMsg', bank=None):
     when bank is None or has none."""
     D = list(all_strings(ds_entry, True))
     J = list(all_strings(open(jp_src, 'rb').read(), False))
+    listed = {k for b, k in AGE_FIELDS if b == bank}
     if len(D) != len(J):
+        if listed:
+            raise SystemExit('AGE_FIELDS: bank %d has %d strings, its Japanese source %d' % (bank, len(D), len(J)))
         return ds_entry, 0, (0, 0)
     h = parse(ds_entry, True)[0]
     recs, n = [], 0
@@ -230,6 +258,8 @@ def patch_entry(ds_entry, jp_src, lookup, box='detailMsg', bank=None):
             if CTRL(v) or v < 0x20: head.append(v)
             else: break
         age = _fan_age_line(u[len(head):])
+        if k in listed and age:
+            age = _age_field(age, *AGE_FIELDS[bank, k])
         px, maxln = BOXES.get(box, (DESC_PX, DESC_LINES))
 
         def _wrap(text):
@@ -299,6 +329,11 @@ def patch_entry(ds_entry, jp_src, lookup, box='detailMsg', bank=None):
         tail = [v for v in u if CTRL(v) and v in dstext.RESET][-1:]
         recs.append((a, head + conv + tail))
         n += 1
+        if age:
+            listed.discard(k)
+    if listed:
+        raise SystemExit('AGE_FIELDS: bank %d, listed string(s) not patched as expected: %s'
+                         % (bank, ', '.join(map(str, sorted(listed)))))
     if not n:
         return ds_entry, 0, (condensed_applied, condensed_fallback)
     return (build_ds(recs[0][1], recs[1:], h['term'], h['scale'], h['last']), n,

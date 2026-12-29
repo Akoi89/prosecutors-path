@@ -17,118 +17,45 @@
 import os as _os
 import sys as _sys
 
-# Portable paths: the audits live in <repo>/audits and the toolchain in
-# <repo>/tools, so everything is found relative to this file rather than to any
-# one machine. The ROMs are yours and are located the same way build.py does it.
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it as the '
-                         'second argument')
-    return rom
-
-import sys, struct, collections
-
-
-import spt
-from inject import file_id
+import collections
+import struct
 
 # SCOPE - what this does NOT look at:
-#   * Only entries that parse as ' TPS'. Anything that fails to parse is skipped
-#     silently, which is why the entry count is printed.
 #   * Only the 0x08 buffer hint. Other header fields are unchecked.
 #   * A margin of +0 is normal, not tight - the fan ROM ships 394 entries at
 #     exactly hint == longest.
 
-# Optional ROM override, so a deliberately broken fixture can be audited
-# without touching out/. See rig\audit_fixtures.py.
-OURS_ROM = sys.argv[1] if len(sys.argv) > 1 else _default_built()
 
-
-
-def rs(path):
-    rom = open(path, 'rb').read()
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, 'jpn/spt.bin')
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
-
-
-def entry(c, i):
-    o, s = struct.unpack_from('<II', c, i * 8)
-    return c[o:o + s] if s else b''
-
-
-OURS = rs(OURS_ROM)
-FAN = rs((sys.argv[2] if len(sys.argv) > 2 else _default_fan()))
-
-n = struct.unpack_from('<I', OURS, 0)[0] // 8
-short = []
-checked = 0
-margin = collections.Counter()
-
-for i in range(n):
-    e = entry(OURS, i)
-    if not e or e[:4] != b' TPS':
-        continue
-    hint = struct.unpack_from('<H', e, 0x08)[0]
-    try:
-        longest = max(len(u) for _, _, _, u in spt.all_strings(e, True))
-    except Exception:
-        continue
-    checked += 1
-    if hint < longest:
-        f = entry(FAN, i)
-        fhint = struct.unpack_from('<H', f, 0x08)[0] if f[:4] == b' TPS' else -1
-        short.append((i, hint, longest, fhint))
-    else:
-        margin[min(hint - longest, 999)] += 1
-
-print('entries checked: %d' % checked)
-print('hints SMALLER than the longest string they must hold: %d' % len(short))
-if short:
-    print()
-    print('%-6s %8s %9s %9s' % ('entry', 'hint', 'longest', 'fan hint'))
-    for i, h, l, fh in short[:30]:
-        print('%-6d %8d %9d %9d   short by %d' % (i, h, l, fh, l - h))
-else:
-    tight = sum(v for k, v in margin.items() if k < 8)
+def main():
+    s = A.load(_sys.argv[1] if len(_sys.argv) > 1 else None, _sys.argv[2] if len(_sys.argv) > 2 else None, fold=False)
+    fan = A.container(s.fan_blob)
+    short, worse, checked = [], [], 0
+    margin = collections.Counter()
+    for i in sorted(s.ours):
+        a, b = s.entries[i], fan[i]
+        ah, bh = struct.unpack_from('<H', a, 0x08)[0], struct.unpack_from('<H', b, 0x08)[0]
+        al = max(map(len, s.ours[i]))
+        bl = max(map(len, s.fan[i]))
+        checked += 1
+        if ah < al:
+            short.append((i, ah, al, bh))
+        else:
+            margin[min(ah - al, 999)] += 1
+        # did we SHRINK a hint relative to the fan's while making its strings longer?
+        if ah < bh and al > bl:
+            worse.append((i, bh, ah, bl, al))
+    A.compared('entries', checked, A.FAN_ENTRIES)
+    print('hints SMALLER than the longest string they must hold: %d' % len(short))
+    for i, h, l, fh in short:
+        print('BAD entry %d: hint %d, longest string %d (fan hint %d)' % (i, h, l, fh))
     print('smallest margins: %s' % sorted(margin)[:6])
-    print('entries with under 8 units of headroom: %d' % tight)
+    print('entries where the hint shrank while the text grew: %d' % len(worse))
+    for i, bh, ah, bl, al in worse:
+        print('BAD entry %d: hint %d -> %d while longest %d -> %d' % (i, bh, ah, bl, al))
+    return 1 if short or worse else 0
 
-# Second angle: did we SHRINK any hint relative to the fan ROM while making its
-# strings longer? That is the combination that would be actively wrong.
-worse = 0
-for i in range(n):
-    a, b = entry(OURS, i), entry(FAN, i)
-    if not a or a[:4] != b' TPS' or not b or b[:4] != b' TPS':
-        continue
-    ah = struct.unpack_from('<H', a, 0x08)[0]
-    bh = struct.unpack_from('<H', b, 0x08)[0]
-    try:
-        al = max(len(u) for _, _, _, u in spt.all_strings(a, True))
-        bl = max(len(u) for _, _, _, u in spt.all_strings(b, True))
-    except Exception:
-        continue
-    if ah < bh and al > bl:
-        worse += 1
-        print('  entry %d: hint %d -> %d while longest %d -> %d' % (i, bh, ah, bl, al))
-print()
-print('entries where the hint shrank while the text grew: %d' % worse)
+
+A.guard(main)

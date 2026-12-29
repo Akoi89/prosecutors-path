@@ -38,11 +38,13 @@
 "block": "long"
 },
 "373": {
-"id": 103044894728,
+"id": 440132718600,
+"note": "Used at spt 26/28, 63/0, 74/16, 80/15 and 326/13; only this wording answers all five.",
 "block": "long"
 },
 "374": {
-"id": 103044894729,
+"id": 440132718601,
+"note": "See 373.",
 "block": "long"
 },
 "375": {
@@ -156,11 +158,13 @@
 "block": "long"
 },
 "402": {
-"id": 440136912896,
+"id": 103044894739,
+"note": "The fan patch reuses this strip (retail 殺害現場) for spt 58/2, whose retail strip is 384 血痕.",
 "block": "long"
 },
 "403": {
-"id": 440136912897,
+"id": 440132718602,
+"note": "The fan patch reuses this strip (retail 殺害時刻) for spt 322/1, whose retail strip is 397 金属探知機.",
 "block": "long"
 },
 "404": {

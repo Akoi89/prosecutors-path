@@ -195,7 +195,7 @@ def render_text(text, fontfile, px, fill, outline, bold=False, tracking=0):
     """Render `text` to RGBA. `tracking` adds that many pixels between glyphs
     (negative tightens; the fan's hand lettering sits tighter than the font's
     default advances)."""
-    f = ImageFont.truetype(fontfile, px)
+    f = ImageFont.truetype(fontfile, px, layout_engine=ImageFont.Layout.BASIC)
     bb = f.getbbox(text)
     pad = 2
     extra = tracking * max(0, len(text) - 1)

@@ -835,7 +835,7 @@ def checkmate_chunks(dumpdir, ramp, shear=CHECKMATE_SHEAR):
 
 
 def commence_chunks(dumpdir, ramp, scale=COMMENCE_SCALE, join_open_px=COMMENCE_JOIN_OPEN):
-    """-> (chunks, join_gap, ink_span) or None. chunks maps each of
+    """-> (chunks, join_gap, ink_span, join_col, cut_shift) or None. chunks maps each of
     VERB_FIELDS (112, 192, 128, 208) to a 64x64 palette-index grid, ready for
     _write_shape - Capcom's "Comm"/"ence" atlas parts, styled exactly like
     checkmate_chunks styles "Checkmate" (sheared, joined, ONE resample), but
@@ -915,6 +915,32 @@ def commence_chunks(dumpdir, ramp, scale=COMMENCE_SCALE, join_open_px=COMMENCE_J
         grid = _ramp_grid(canvas, COMMENCE_ROOM_W, 64, ramp)
         join_final_col = shift + (comm_s.width + gap / 2) * tw / joined.width
 
+    # The two halves fly in as two cells that meet at local column 128, so the word is cut there for 13 frames.
+    # Centred, that column runs through the second "m". Draw the word further left, so that column 128 falls in
+    # the middle of the run of columns with no letter fill (outline only) nearest the join; patch() moves the
+    # objects right by the same amount, so the finished word stands where it did.
+    free = [x for x in range(COMMENCE_ROOM_W) if all(grid[y][x] in (0, OUTLINE_IDX) for y in range(64))
+            and any(grid[y][x] for y in range(64))]
+    runs = []
+    for x in free:
+        if runs and x == runs[-1][-1] + 1:
+            runs[-1].append(x)
+        else:
+            runs.append([x])
+    runs = [r for r in runs if len(r) >= 2]
+    if not runs:
+        raise SystemExit('mindchess: no gap between letters near the Commence join to cut at')
+    gap_run = min(runs, key=lambda r: abs((r[0] + r[-1]) / 2 - join_final_col))
+    cut_shift = (gap_run[0] + gap_run[-1]) // 2 - COMMENCE_ROOM_W // 2
+    if abs(cut_shift) > 24:
+        raise SystemExit('mindchess: the nearest gap between letters is %d px from the Commence cut' % cut_shift)
+    ink_before = sum(1 for row in grid for v in row if v)
+    grid = [[row[x + cut_shift] if 0 <= x + cut_shift < COMMENCE_ROOM_W else 0 for x in range(COMMENCE_ROOM_W)]
+            for row in grid]
+    if sum(1 for row in grid for v in row if v) != ink_before:
+        raise SystemExit('mindchess: moving Commence %d px pushed ink out of its room' % cut_shift)
+    join_final_col -= cut_shift
+
     cols_ink = [x for x in range(COMMENCE_ROOM_W) if any(grid[y][x] for y in range(64))]
     if not cols_ink:
         raise SystemExit('mindchess: Commence rendered with no ink at all')
@@ -931,7 +957,7 @@ def commence_chunks(dumpdir, ramp, scale=COMMENCE_SCALE, join_open_px=COMMENCE_J
     # the join column never drives any OAM/tile placement the way Checkmate's
     # seam column does), returned so a report script can measure the join
     # gap AT the join instead of guessing from the word's overall ink span.
-    return chunks, join_gap, (ink_lo, ink_hi), round(join_final_col)
+    return chunks, join_gap, (ink_lo, ink_hi), round(join_final_col), cut_shift
 
 
 # ---- entry 25 container -----------------------------------------------
@@ -1048,7 +1074,7 @@ def patch(idlocal_bytes, dumpdir, log=None):
     groups, offsets, mind_width = mg
     chess_groups_list, chess_offsets, chess_width = cg
     chunks, seam_found, join_gap, width_used, center_shift = ck
-    verb_chunks, commence_join_gap, commence_ink_span, _commence_join_col = cc
+    verb_chunks, commence_join_gap, commence_ink_span, _commence_join_col, cut_shift = cc
 
     if LAYOUT == 'A':
         mind_start = -((mind_width + WORD_GAP + chess_width) // 2)
@@ -1164,7 +1190,7 @@ def patch(idlocal_bytes, dumpdir, log=None):
     # (confirmed by reading the RNAN: exam_sta_07/08's own f17-21 squash
     # frames reference cells 33-35/36-38 directly), so every one of these 8
     # records gets the identical formula-derived x.
-    cum3 = COMMENCE_START
+    cum3 = COMMENCE_START + cut_shift       # the art sits cut_shift further left in the tiles
     for field in VERB_FIELDS:
         _write_shape(rgcn, tile_off, field, boundary, verb_chunks[field])
         owner = 7 if field in (112, 192) else 8
@@ -1183,7 +1209,8 @@ def patch(idlocal_bytes, dumpdir, log=None):
                                   'layout changed; refusing to skip it silently' % bkey)
             _set_x(recn, by_cell_field[bkey], target)
         cum3 += 64
-    commence_start_field, commence_end_field = COMMENCE_START, COMMENCE_START + 4 * 64 - 1
+    commence_start_field = COMMENCE_START + cut_shift
+    commence_end_field = commence_start_field + 4 * 64 - 1
 
     new_b = bytes(b[:o[0]]) + bytes(recn) + bytes(b[o[1]:o[2]]) + bytes(rgcn)
     checkmate_start_shifted = CHECKMATE_START + center_shift
@@ -1198,8 +1225,8 @@ def patch(idlocal_bytes, dumpdir, log=None):
            PALETTE_ENTRY))
     log('mindchess [capcom layout]: Commence room %d..%d, ink %d..%d (%dpx), join gap %d '
         '(native, started %d), 8 OAM x records set (cells 7/8 + bank 33-38)'
-        % (commence_start_field, commence_end_field, commence_ink_span[0] + COMMENCE_START,
-           commence_ink_span[1] + COMMENCE_START, commence_ink_span[1] - commence_ink_span[0] + 1,
+        % (commence_start_field, commence_end_field, commence_ink_span[0] + commence_start_field,
+           commence_ink_span[1] + commence_start_field, commence_ink_span[1] - commence_ink_span[0] + 1,
            commence_join_gap, CHECKMATE_JOIN0))
     # Entry 25 alone is stored as a real LZ11 stream (the fan's own shape,
     # about 8 KB): literal-only would be 45,063 bytes for 40,052, and the

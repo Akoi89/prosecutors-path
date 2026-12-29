@@ -46,6 +46,9 @@ dist/
 # the six shipped close-up pictures (README, Legal)
 !tools/cg_art_final/*.png
 
+# the README screenshots
+!images/*.png
+
 # saves, patch bundles and archives never belong in the repo
 *.sav
 *.zip

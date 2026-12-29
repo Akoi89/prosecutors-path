@@ -36,122 +36,61 @@ SCOPE - what this does NOT look at:
     fan's 314/3 would pass that look-back, 185/1's 65 would not); the
     same-string rule is the one measured against the fan.
   * Any command other than {E14B} for the BAD verdict.
-  * Entries or strings that fail to parse (spt.all_strings raises): counted
-    and printed, not silently passed.
+  * Two rows that changed places.
 """
 import os as _os
 import sys as _sys
 
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
-
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan_spt():
-    p = _os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'spt.bin')
-    if not _os.path.exists(p):
-        raise SystemExit('no fan spt.bin at %s - run a build (or --skip-extract) once '
-                         'first, or pass one as the second argument' % p)
-    return p
-
-
-import struct
-
-import spt
-import rowfold
-from dstext import ARGS
-from inject import file_id
-
-OURS_ROM = _sys.argv[1] if len(_sys.argv) > 1 else _default_built()
-FAN_SPT_PATH = _sys.argv[2] if len(_sys.argv) > 2 else _default_fan_spt()
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
 PLACE = (0xE114, 0xE16F, 0xE13A, 0xE13B)   # dangling.py's MOVE set; first argument = character
 WAIT = 0xE14B
 ACT = 0xE14A
 
 
-def rs(rom, path):
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, path)
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
+FAN_WAITS = 9                 # floor: {E14B} waits in the fan script
 
 
-def entry(c, i):
-    o, s = struct.unpack_from('<II', c, i * 8)
-    return c[o:o + s] if s else b''
-
-
-def scan(cont):
-    """(waits, acts, total_waits, parse_failures): waits and acts are sets of
-    (entry, string, character) for every {E14B} / {E14A} whose character has
-    no placement command earlier in the same string."""
-    waits, acts = set(), set()
-    total = failures = 0
-    n = struct.unpack_from('<I', cont, 0)[0] // 8
-    for i in range(n):
-        e = entry(cont, i)
-        if e[:4] != b' TPS':
-            continue
-        try:
-            strs = [u for _, _, _, u in spt.all_strings(e, True)]
-        except Exception:
-            failures += 1
-            continue
+def scan(strings):
+    """(waits, acts, total_waits): waits and acts are sets of (entry, string, character) for
+    every {E14B} / {E14A} whose character has no placement command earlier in the same string."""
+    waits, acts, total = set(), set(), 0
+    for i, strs in strings.items():
         for j, u in enumerate(strs):
             placed = set()
-            k, m = 0, len(u)
-            while k < m:
-                v = u[k]
-                if 0xE000 <= v <= 0xF8FF:
-                    a = list(u[k + 1:k + 1 + ARGS.get(v, 0)])
-                    if a:
-                        if v in PLACE:
-                            placed.add(a[0])
-                        elif v == WAIT:
-                            total += 1
-                            if a[0] not in placed:
-                                waits.add((i, j, a[0]))
-                        elif v == ACT and a[0] not in placed:
-                            acts.add((i, j, a[0]))
-                    k += 1 + ARGS.get(v, 0)
-                else:
-                    k += 1
-    return waits, acts, total, failures
+            for _, v, a in A.commands(u):
+                if not a:
+                    continue
+                if v in PLACE:
+                    placed.add(a[0])
+                elif v == WAIT:
+                    total += 1
+                    if a[0] not in placed:
+                        waits.add((i, j, a[0]))
+                elif v == ACT and a[0] not in placed:
+                    acts.add((i, j, a[0]))
+    return waits, acts, total
 
 
-ROM = open(OURS_ROM, 'rb').read()
-SPT = rowfold.fold_spt(rs(ROM, 'jpn/spt.bin'), OURS_ROM)
-FAN_SPT = open(FAN_SPT_PATH, 'rb').read()
+def main():
+    s = A.load(_sys.argv[1] if len(_sys.argv) > 1 else None, _sys.argv[2] if len(_sys.argv) > 2 else None)
+    o_waits, o_acts, o_total = scan(s.ours)
+    f_waits, f_acts, f_total = scan(s.fan)
+    A.compared('fan {E14B} waits', f_total, FAN_WAITS)
+    bad = sorted(o_waits - f_waits)
+    print('{E14B} waits: ours %d, fan %d' % (o_total, f_total))
+    print('{E14B} with no placement earlier in the string: ours %d, fan %d (the fan\'s are allowed)'
+          % (len(o_waits), len(f_waits)))
+    print('fan list: %s' % sorted(f_waits))
+    print('{E14A} with no placement earlier in the string and not in the fan\'s own list '
+          '(information only): %d' % len(o_acts - f_acts))
+    for x in sorted(o_acts - f_acts)[:20]:
+        print('  info entry %d str %d char %d' % x)
+    print('BAD - {E14B} waits on a character never placed in the string, not in the fan: %d' % len(bad))
+    for i, j, c in bad:
+        print('BAD entry %d str %d: waits on character %d, never placed' % (i, j, c))
+    return 1 if bad else 0
 
-o_waits, o_acts, o_total, o_fail = scan(SPT)
-f_waits, f_acts, f_total, f_fail = scan(FAN_SPT)
 
-bad = sorted(o_waits - f_waits)
-print('{E14B} waits: ours %d, fan %d' % (o_total, f_total))
-print('{E14B} with no placement earlier in the string: ours %d, fan %d (the fan\'s are allowed)'
-      % (len(o_waits), len(f_waits)))
-print('fan list: %s' % sorted(f_waits))
-print('{E14A} with no placement earlier in the string and not in the fan\'s own list '
-      '(information only): %d' % len(o_acts - f_acts))
-for x in sorted(o_acts - f_acts)[:20]:
-    print('  info entry %d str %d char %d' % x)
-print('entries that failed to parse (skipped): ours %d, fan %d' % (o_fail, f_fail))
-print('BAD - {E14B} waits on a character never placed in the string, not in the fan: %d' % len(bad))
-for i, j, c in bad[:40]:
-    print('  entry %d str %d char %d' % (i, j, c))
-if len(bad) > 40:
-    print('... and %d more' % (len(bad) - 40))
-if bad:
-    _sys.exit(1)
+A.guard(main)

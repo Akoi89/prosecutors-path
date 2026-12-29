@@ -35,7 +35,7 @@ in whole.
     apply(dumpdir, rom_path)      rebuild the sdat in the ROM in place
     python tools/voices.py        standalone: dump/voice -> out/audit/voice/
 """
-import io, os, glob, math, struct, wave
+import io, os, glob, math, struct, wave, base64, hashlib, zlib
 import sys
 sys.path.insert(0, os.path.dirname(__file__))
 
@@ -99,8 +99,100 @@ def extract(bdir, dumpdir):
 
 # --- audio -----------------------------------------------------------------
 
+# The same FMOD version decodes these Vorbis clips one step (+1 or -1) apart on Linux and on Windows, in 850 samples of
+# 20 clips. The reference ROM is made from the Windows decode, so a Linux decode is brought to it here. Keyed by the sha256
+# of the whole decoded WAV, so nothing else is ever touched. Each value: zlib of varints, 2 * (gap from the previous
+# changed sample) + (1 for +1, 0 for -1). Positions only, no audio.
+DECODE_ROUNDING = {
+    # SE_102.wav
+    '6fcb4698788612a858bc2ebb1b80c3efe4d68bb8b17a418790da37f50557f0d0': (
+        'eNoFwTFIAgEYhmH+99OsA5ciCCGpxRpsaWlxiZagJWhoDNqDaGqNk4a7SBJaPF1aGhqEhhNquwOFBAWFhmsIHBJc2hRs6XkerxTdGdUC3ZzmZWO2pZd1vWfU'
+        'lCorespyf0hyiburz7qRVI2/rmm0zdsywZEm53T6pl6akWd4i/Sl4YKmRQYOzRN9XOOfySvyvaSxI9/R84aiLBF85RVn9AOJ6OVw85oe8LpGnNL4QrciXlVl'
+        'U797GqQJT2n70DLNjlXbJygpfDDChuEGpmFkatdgvoN7g/4Bl0pDNQ=='),
+    # SE_177_eng.wav
+    '88a2b2948ca7709c338cec65adcff5dc4ca7be72b61fd47a36b62d84da3dfa66': (
+        'eNoBzAAz/6zeAbYXgSTNBK8o7hn7GeIQniiQAaJJukOlCP20Aek40G3IU4kYy+sB5grPH49K4F6JCrMQ4pQBqiqwIfVX7Ri6H7EE5hjlGo2TAYkTww6BCe9P'
+        'B+IMxRaFBP4Qoxe6xQL7LKdgnk7zBdsC2AfmAr0FqAjiCv0c/QSbRY4Wm/AB3BfB+AHzMbAUwyKoEfUn9yZdzYsBgQfAG5UNxgeOLu8DlQGYAvwQrgG4FokT'
+        'nwvsAqwcow4bqAmICOUU+BC2B03K3QGlS+6sAbHlAb1XWdQ='),
+    # SE_221_eng.wav
+    '4d2ef57ee273a03126de49ae0056f335332e76e5dad37b5930caccbf26aa6a64': (
+        'eNoBOgDF/8BVhECuBPUKjxDLHdbXAcAUihuGD+UKoTwo0wyKXuYS4yuhAsEf/E/EJPEYogTDqAHvUIID4IEBtgntAxlF'),
+    # SE_222_eng.wav
+    '4cb27d44f9d720da4558f0a45d7f349bcfac6b1b7941e59e682b4835b5ee340f': (
+        'eNoBQgC9/8dBuASMmAG5hAGhD7ANsQnxb5UM3R/TNasPqS23BbQJ4hOqLJ0uuhO/RecD8xOXFNlfvRvoLIhMxY8B7IQD/AWyMr2KHQQ='),
+    # SE_31_eng.wav
+    'df60923d85304adb679c0be1d98a3938b76db4442720b2e29b6d005eb2803dc4': (
+        'eNoBTwCw/50v4hTnDuUixjz7DqxdiizOGekXwxwfiAKOH8wWpQqMcoEeqyX0AY0fkkaGEqIGtgTpHdQEkhJU/QTWAc4Z9BCNC9sHwzmimwHGOoILyFxBtiEU'),
+    # SE_32.wav
+    'bedcbc8f99b8ed46e28bcf7ea46095e7d6c33df0ff8cc2c4194e1c13fc28be63': (
+        'eNoBawCU/8hD1jL0GMk6pzLfZaAPvVWgL/UQ1BGsCNgBP7QBzwGTBdAxnw3sEtgUqwaDCokg3yiGB/IWrQbIErYe/kWUA4kEhxGuA+kBugzexgHDEvkHihCA'
+        'EusR3QKLBFr+D8YVkwuiQuVK42XmFv0ywu4t9A=='),
+    # SE_33_eng.wav
+    '22b66c23e96c7a748f147debeedd5c1c5a612f2735862f7946d4a724653b9856': (
+        'eNoBRQC6/+s97gSaJPoDiAqrCewmiwuyF4UghgukCMIs8yTwCMoF8CCbBqgekDGSEcEGuwvGC9AEqwvaCJMjqw/yG9xfxETYcZj+Ae/EHYA='),
+    # SE_34_eng.wav
+    '0b0ab268d6202c6b1e4286707f46ec0b6fa04e8e2605a1f0d66fd3a2d497ab41': (
+        'eNoBPQDC/5J2wiMwwTCsE7QDxwWuDLwMmA5jgwKWDZJF1wGLIfkC7zvVTOoOixj1FvEcww7aE/0ZibEBs9gB3miE1AEVeRqS'),
+    # SE_35_eng.wav
+    '29cd5dd792fdd27441c1f9de054dcaa8a3fa3801648fdc8c04dfc52d5d6cedf9': (
+        'eNoBcACP//AtgmrdEcAM7VCqFsIZhQSdGnyyCeECsg3zEJsj+BTuC3HiA4sHxgfYE9Y1gxfOJqUr+xqMBcAbngyZAtsJ/QWwC/UvtQaXDa8RpwTgGbISuwyU'
+        'LaINvRX9B7sC3zD5bbsEzxX5Jsgwl4IB1rIBxR+eQzAW'),
+    # SE_36_eng.wav
+    '7e30d2ca5049b7798cbdcb8c80a924d4f3b926bf616ce06fc6dae4684b2410bc': (
+        'eNoBRAC7/9Uu/QWlBecQ6AeUSuEzwAGrJoMf4gSgBoUDyV73BfMPwSqcNMxrgRm5NK8B1DngUaoUp3KiI8MHyCanWMDQAocul6YBF7UeNA=='),
+    # SE_37_eng.wav
+    '55cf93f369ba55acbab8bbf16c54e676c36ab9ff094613e9adfae355fb57bae7': (
+        'eNoBRAC7/9007BTQTNQMpEmYDNh2oQPSOMsCrxqRArJJ5zffEp8evxSWAe85qwOIFtMt6oMBmimdBqId6yayboFHg2PKRfFr0pkCJ3Qesw=='),
+    # SE_38_eng.wav
+    '0ec94f606588c85ae00a8effadecc635e697bf3e592eac992552c3f1caaaf685': (
+        'eNoBSAC3//+QAZQc4GWVI9gV8QrtBtcvkxm0CvoEkwbrF/QkzEbsBMwY3hXZB9sZ2yDgCtlruxzmDLk10R/GBN46/wHyH/tFvziP1QTIRdkbIlY='),
+    # SE_39_eng.wav
+    '7757f87964bb7b68d74ee5a2081ce4c943406088f4ddc48b0b4797551b411343': (
+        'eNoBQAC//+ATwDydjAHIAbMV0ivCHcwxyRjMWsUDzxGGG7schxCgMekcDf8OkwqgCLwLkAXrFIlts5oB7R+VLKRd2T+5vgR+5Rt3'),
+    # SE_40_eng.wav
+    'ed1734ef396085b4868b80f79f353ccc5b25c613015e2242b5678f1b376b1e22': (
+        'eNoBRgC5//UPxA3jigHhFYMEyBm/N/44ujWnHd4BpiWGKcUxsgm4C9Ac5QaHPI5R1D64O6EDihPVK48iximlGcEM2VOmJp4DduhG5FNFKB6s'),
+    # SE_41_eng.wav
+    '229b8d334d97237128cbe4d2141e8d76dd8808da58468d1035cf598c8083dc1c': (
+        'eNoBNwDI/5NyzR6KHMsChxdg1qUBywaoArEFtgyBDbJCqgbgfpId+wu+MspBnhruP5xNv0XJD6JAsSPmpQGQDBf9'),
+    # SE_42_eng.wav
+    '264d2cb71375215648bdc33c9cd591b33079622624e052df5550505e4ecb6768': (
+        'eNoBMADP/+9F2wGtAUyfC7IXni6dDrwnxCXPXb0DngwkqRnwJZoc83SJDJwbx4EB+13b1QS+SPTqFRY='),
+    # SE_43_eng.wav
+    'f655108301a6d09613419477d91afad2a79da60516e5a8051181f770f6ef0815': (
+        'eNoBOwDE/6E6xxi9DNIMj0nKEbYE3jqcA/EFpA+TFOdGjgbUAfAPxGHGIoR31AP0Oo0o3owBwJ0B0DCjiQKKKqQyBNUZrg=='),
+    # SE_44_eng.wav
+    '579efe5711c4519b4b61b784d01f9d16c2a2a89b4b8bb7167f8df56c71dabf60': (
+        'eNoBQgC9/+6oAaoBpwH/CagN5iTNHYQBlAvAF4QFyQSZSrMFtAeHWK4+vjTsFccL/iyzF/QPoAK2DM0P3UGuI688yb0B/jrYGqT5HJU='),
+    # SE_45_eng.wav
+    'a0d3850023bb8ffb8c671d6fe3e31d9014ef9b199f8621e2a55fa296bf2a2dac': (
+        'eNoBPADD/8FMA58wA79tA8umAQOeCAKiBALjHwP+BgKydgK7DQP7FgPmfwLnPQOSCQK+AQKeLAKKawK36wID47ABA2KDE9g='),
+    # SE_46_eng.wav
+    'fbddb73dffd1f3611476b9ba1003d68cac0f6b47f92d86b7b45439cdc4b1a7bf': (
+        'eNoBOwDE/8tAgnWcLo8BwErgJuwZ8RfnDu9h4DjVPJVU5w6JKIMMzwXqEdgO8xnseIUNlhLQFZochRyFuQEuvccCQrkalA=='),
+}
+
+
+def canonical_wav(data):
+    """The decoded WAV as the Windows decoder gives it; any other file is returned unchanged."""
+    packed = DECODE_ROUNDING.get(hashlib.sha256(data).hexdigest())
+    if packed is None:
+        return data
+    s = list(struct.unpack_from('<%dh' % ((len(data) - 44) // 2), data, 44))
+    pos = v = shift = 0
+    for byte in zlib.decompress(base64.b64decode(packed)):
+        v |= (byte & 127) << shift
+        shift += 7
+        if byte < 128:
+            pos += v >> 1
+            s[pos] += 1 if v & 1 else -1
+            v = shift = 0
+    return data[:44] + struct.pack('<%dh' % len(s), *s)
+
+
 def read_wav_mono(path):
-    w = wave.open(path, 'rb')
+    with open(path, 'rb') as f:
+        w = wave.open(io.BytesIO(canonical_wav(f.read())), 'rb')
     n, rate, ch, sw = w.getnframes(), w.getframerate(), w.getnchannels(), w.getsampwidth()
     raw = w.readframes(n)
     w.close()

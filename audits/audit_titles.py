@@ -1,39 +1,20 @@
 # Audit 1: independently re-read every title strip by template-matching the
 # harvested glyphs, and compare to the FAN_TITLES readings plates.py relies on.
 # A misread strip = a card that now carries the wrong official name.
+#
+# Exit 1: a reading that disagrees and is not on the accepted list below, an official name Capcom's
+# tables do not hold, or a guard that no longer matches. Exit 2: the input cannot be read.
 import os as _os
 import sys as _sys
 
-# Portable paths: the audits live in <repo>/audits and the toolchain in
-# <repo>/tools, so everything is found relative to this file rather than to any
-# one machine. The ROMs are yours and are located the same way build.py does it.
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
+import hashlib                                                # noqa: E402
+import json                                                   # noqa: E402
 
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it as the '
-                         'second argument')
-    return rom
-
-import sys, json, collections
-
-import plates as P
+import plates as P                                            # noqa: E402
+from nitro import ncgr                                        # noqa: E402
 
 # SCOPE - what this does NOT look at:
 #   * Only the evidence/profile title strips and nameplates in jpn/idlocal.bin.
@@ -42,7 +23,9 @@ import plates as P
 #     tell whether our redrawn output is correct, only whether the source we keyed
 #     off matches. The redrawn result has no automated check at all.
 #   * Glyph matching cannot split the hand-squeezed long titles; those 12 were
-#     confirmed by eye once and are taken on trust since.
+#     confirmed by eye once and are taken on trust since (ACCEPTED_READINGS).
+#   * Capcom's tables are matched by the title's words, not by which strip: two
+#     official titles given to each other's strips are not seen.
 
 # Optional input override, so a deliberately broken fixture can be audited
 # without touching dump/. Accepts an idlocal.bin, or a .nds from which
@@ -50,20 +33,38 @@ import plates as P
 # pointing this at out/ reports every retitled card as a disagreement; that is
 # the redraw, not a misread. See audits\audit_fixtures.py.
 def _idlocal_bytes(arg):
-    import struct
     if arg is None:
-        return open(_os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'idlocal.bin'), 'rb').read()
-    d = open(arg, 'rb').read()
-    if not arg.lower().endswith('.nds'):
-        return d
-    from inject import file_id
-    fat = struct.unpack_from('<I', d, 0x48)[0]
-    fid = file_id(d, 'jpn/idlocal.bin')
-    a, b = struct.unpack_from('<II', d, fat + fid * 8)
-    return d[a:b]
+        return A.read(_os.path.join(A.REPO, 'dump', 'ds_fan', 'jpn', 'idlocal.bin'))
+    d = A.read(arg)
+    return A.file_of(d, 'jpn/idlocal.bin', arg) if arg.lower().endswith('.nds') else d
 
-PLA = P.Plates(_idlocal_bytes(sys.argv[1] if len(sys.argv) > 1 else None))
-T = P.Titles(PLA)
+
+# strip -> what the matcher reads on the fan's own strip. All are limits of the matcher (l and I are
+# the same glyph, squeezed titles cannot be split), each checked by eye against the fan's picture.
+ACCEPTED_READINGS = {
+    91: "Kicole's Wpe Pecomer",
+    99: '5LllstpmU wtscbs Csss',
+    114: 'Prison lnvestigation',
+    149: 'lnstant Camera',
+    150: "Ldver's Sherbet Saldn",
+    153: 'lS-7 lncident File',
+    160: 'Liquid Analysis Pesults',
+    168: 'Crard ?wer Pampblet',
+    186: 'lSV lrcidsrt LdcLmsrts',
+    193: 'Cdmmemdratice PhUd',
+    196: 'SscLrity camera Phdtd',
+    205: 'SS-5 lncident Files',
+    206: "Lsosrsr'-sLtsp-ckspsrt",
+    209: "Cameron's ?stimony",
+    211: 'Mysterious 5loodstain',
+    214: 'Lrrrr-prrsrrrr Lkr-- Kror',
+    259: 'lsaac Dover',
+    260: 'lsaac Dover',
+    265: 'lsaac Dover',
+}
+FAN_STRIPS = 177              # floor: strips plates.py holds a reading for
+T = None
+
 
 def runs_of(g):
     txt = [any(g[y][x] == 1 for y in range(16)) for x in range(128)]
@@ -106,54 +107,54 @@ def read_strip(i):
         prev_end = b
     return ''.join(out), worst
 
-print('=== A. re-reading each fan title strip ===')
-bad = []
-for i, expected in sorted(P.FAN_TITLES.items()):
-    got, worst = read_strip(i)
-    if got.replace(' ', '') != expected.replace(' ', ''):
-        bad.append((i, expected, got, round(worst, 2)))
-print('strips checked: %d' % len(P.FAN_TITLES))
-print('readings that disagree with plates.py: %d' % len(bad))
-for i, exp, got, w in bad:
-    print('   %3d expected %-30r got %-30r worstdist %.2f' % (i, exp, got, w))
+def main():
+    global T
+    T = P.Titles(P.Plates(_idlocal_bytes(_sys.argv[1] if len(_sys.argv) > 1 else None)))
+    hits = []
+    accepted = 0
+    print('=== A. re-reading each fan title strip ===')
+    for i, expected in sorted(P.FAN_TITLES.items()):
+        got, worst = read_strip(i)
+        if got.replace(' ', '') == expected.replace(' ', ''):
+            continue
+        if ACCEPTED_READINGS.get(i) == got:
+            accepted += 1
+        else:
+            hits.append((i, 'expected %r, reads %r (worst distance %.2f)' % (expected, got, worst)))
+    A.compared('title strips', len(P.FAN_TITLES), FAN_STRIPS)
+    print('accepted readings that differ: %d of %d listed' % (accepted, len(ACCEPTED_READINGS)))
 
-print()
-print('=== B. every official title must exist in Capcom\'s own tables ===')
-en = json.load(open(_os.path.join(_REPO, 'dump', 'loc_en.json'), encoding='utf-8'))
-known = set()
-for k, rows in en.items():
-    for _, t in rows:
-        if t:
-            known.add(t.strip())
-missing = []
-for i, (fan, off) in sorted(P.TITLES.items()):
-    # trims (P.Titles.candidates) are built from the official title's own words,
-    # so the full official title is what must exist in the Collection tables
-    if off not in known:
-        missing.append((i, off))
-print('official names checked: %d' % len(P.TITLES))
-print('not found verbatim in the Collection tables: %d' % len(missing))
-for i, off in missing:
-    print('   %3d %r' % (i, off))
+    print()
+    print('=== B. every official title must exist in Capcom\'s own tables ===')
+    en = json.loads(A.read(_os.path.join(A.REPO, 'dump', 'loc_en.json')).decode('utf-8'))
+    known = {t.strip() for rows in en.values() for _, t in rows if t}
+    for i, (fan, off) in sorted(P.TITLES.items()):
+        # trims (P.Titles.candidates) are built from the official title's own words,
+        # so the full official title is what must exist in the Collection tables
+        if off not in known:
+            hits.append((i, 'official name %r is not in the Collection tables' % off))
+    print('official names checked: %d' % len(P.TITLES))
 
-print()
-print('=== C. the fan text plates.py expects must match the strip it edits ===')
-mismatch = [(i, P.FAN_TITLES.get(i), fan) for i, (fan, off) in sorted(P.TITLES.items())
-            if P.FAN_TITLES.get(i) != fan and i not in P.RETAIL_JAPANESE]
-print('TITLES rows whose guard text disagrees with FAN_TITLES: %d' % len(mismatch))
-for m in mismatch: print('   ', m)
+    print()
+    print('=== C. the fan text plates.py expects must match the strip it edits ===')
+    for i, (fan, off) in sorted(P.TITLES.items()):
+        if P.FAN_TITLES.get(i) != fan and i not in P.RETAIL_JAPANESE:
+            hits.append((i, 'the guard text of TITLES disagrees with FAN_TITLES'))
+    # rows for strips the fan never translated are guarded by the strip's own pixels, not a reading:
+    # the fan's strip must still be the retail one the row was written for, byte for byte
+    fan_titles = P.Titles(P.Plates(_idlocal_bytes(None)))
+    for i, (text, want) in sorted(P.RETAIL_JAPANESE.items()):
+        d, o = fan_titles._embedded_off(i)
+        have = hashlib.sha256(bytes(ncgr(d[o:])[0])).hexdigest()
+        if have != want or i not in P.TITLES or P.TITLES[i][0] != text:
+            hits.append((i, 'the retail-Japanese guard disagrees with the fan strip'))
+    print('retail-Japanese guard rows: %d' % len(P.RETAIL_JAPANESE))
 
-# rows for strips the fan never translated are guarded by the strip's own pixels, not a reading:
-# the fan's strip must still be the retail one the row was written for, byte for byte
-_fan = open(_os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'idlocal.bin'), 'rb').read()
-_T = P.Titles(P.Plates(_fan))
-_badr = []
-import hashlib as _hl
-from nitro import ncgr as _ncgr
-for i, (text, want) in sorted(P.RETAIL_JAPANESE.items()):
-    d, o = _T._embedded_off(i)
-    have = _hl.sha256(bytes(_ncgr(d[o:])[0])).hexdigest()
-    if have != want or i not in P.TITLES or P.TITLES[i][0] != text:
-        _badr.append((i, have[:12], want[:12]))
-print('retail-Japanese guard rows: %d, disagreeing with the fan strip: %d' % (len(P.RETAIL_JAPANESE), len(_badr)))
-for m in _badr: print('   ', m)
+    print()
+    print('problems: %d' % len(hits))
+    for i, why in hits:
+        print('BAD strip %d: %s' % (i, why))
+    return 1 if hits else 0
+
+
+A.guard(main)

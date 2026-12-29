@@ -149,14 +149,20 @@ def compress(data, min_disp=2, depth=256):
         toks.append(t)
         p = t[3]
     toks.reverse()
+    return _emit(d, [(pos, m if kind else 1, disp) for kind, m, disp, pos in toks])
+
+
+def _emit(d, toks):
+    """The stream for the parse `toks`: (position, length, displacement) in order, length 1 = a literal."""
+    n = len(d)
     out = bytearray(b'\x11')
     out += n.to_bytes(3, 'little')
     for g in range(0, len(toks), 8):
         group = toks[g:g + 8]
         flags = 0
         body = bytearray()
-        for k, (kind, m, disp, pos) in enumerate(group):
-            if not kind:
+        for k, (pos, m, disp) in enumerate(group):
+            if m == 1:
                 body.append(d[pos])
                 continue
             flags |= 0x80 >> k
@@ -178,3 +184,52 @@ def compress(data, min_disp=2, depth=256):
         out.append(flags)
         out += body
     return bytes(out)
+
+
+def compress_exact(data, min_disp=2):
+    """The shortest LZ11 stream for `data`: every displacement in the window is measured (numpy) and every match
+    length is priced, where compress() stops after 256 candidates and prices only some lengths."""
+    import numpy as np
+    d = bytes(data)
+    n = len(d)
+    a = np.frombuffer(d, np.uint8)
+    best = np.zeros(n, np.int64)
+    bdisp = np.zeros(n, np.int64)
+    for disp in range(min_disp, min(WINDOW, n - 1) + 1):
+        eq = a[disp:] == a[:-disp]
+        m = len(eq)
+        idx = np.arange(m)
+        stop = np.where(eq, m, idx)                              # first mismatch at or after each position
+        stop = np.minimum.accumulate(stop[::-1])[::-1]
+        run = stop - idx
+        take = run > best[disp:]
+        best[disp:][take] = run[take]
+        bdisp[disp:][take] = disp
+    np.minimum(best, MAX_MATCH, out=best)
+    price = np.full(int(best.max()) + 1, 33, np.int64)
+    price[:min(len(price), 0x111)] = 25
+    price[:min(len(price), 0x11)] = 17
+    cost = np.full(n + 1, 1 << 60, np.int64)
+    back = np.zeros(n + 1, np.int64)                             # the length of the step that reached each position
+    disp_at = np.zeros(n + 1, np.int64)
+    cost[0] = 0
+    for i in range(n):
+        ci = cost[i]
+        if ci + 9 < cost[i + 1]:
+            cost[i + 1], back[i + 1] = ci + 9, 1
+        top = int(best[i])
+        if top >= MIN_MATCH:
+            seg = cost[i + MIN_MATCH:i + top + 1]
+            new = ci + price[MIN_MATCH:top + 1]
+            take = new < seg
+            seg[take] = new[take]
+            back[i + MIN_MATCH:i + top + 1][take] = np.arange(MIN_MATCH, top + 1)[take]
+            disp_at[i + MIN_MATCH:i + top + 1][take] = bdisp[i]
+    toks = []
+    p = n
+    while p > 0:
+        L = int(back[p])
+        toks.append((p - L, L, int(disp_at[p])))
+        p -= L
+    toks.reverse()
+    return _emit(d, toks)

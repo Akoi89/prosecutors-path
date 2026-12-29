@@ -33,9 +33,15 @@ SCOPE, exactly:
     it before the next visible text unit, DELTA 7b) - most {E106}s are not a
     box end (their handler at overlay 7 0x020ACEB0 only does read-mark
     bookkeeping and returns), and treating every one as a line end measured
-    boxes the DS never draws.
+    boxes the DS never draws. One exception, this instrument only: an {E106}
+    with a fade ({E10D}) before the next text ends the line, because the screen
+    goes dark there and the text after it was never on screen beside the text
+    before it.
   * Width is the sum of the font's REAL advances, read from the decompressed arm9.
   * Empty lines are dropped.
+
+NOT looked at: the banks above, the height of a box (audit_boxes.py), and any
+graphic. Rows that changed places keep their widths and are not seen.
 
 The LINE TOTALS this prints are scope-specific and do not mean "lines in the
 game". Do not quote them anywhere public; quote the over-budget count, which is
@@ -44,21 +50,20 @@ the figure three independent walkers agreed on.
 import os as _os
 import sys as _sys
 
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
 import struct, json
 
-from inject import file_id
-from spt import all_strings
-import rowfold
-import fontwidths
+from spt import all_strings                                   # noqa: E402
+import rowfold                                                # noqa: E402
+import fontwidths                                             # noqa: E402
 
 BOX = 240
 CTRL = lambda v: 0xE000 <= v <= 0xF8FF
 # Import rather than restate: a second copy of this set drifts silently the day
 # someone adds a box terminator to dstext and not here.
-from dstext import RESET, e106_clears
+from dstext import ARGS, RESET, e106_clears               # noqa: E402
 SPEAKER = 0xE101
 
 # 'both' measures every line the MAIN dialogue font draws (dialogue AND
@@ -132,29 +137,13 @@ WIDGET_BANKS = {395, 432, 453, 454, 455}
 EXCLUDE_BANKS = WIDGET_BANKS
 
 
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as an '
-                     'argument' % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it with '
-                         '--fan-rom')
-    return rom
-
-
-def spt_of(rom_path):
-    rom = open(rom_path, 'rb').read()
-    fid = file_id(rom, 'jpn/spt.bin')
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    s, e = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rowfold.fold_spt(rom[s:e], rom_path)
+def fade_follows(u, i):
+    """A fade between the position i (just past an {E106}'s arguments) and the next text."""
+    while i < len(u) and CTRL(u[i]):
+        if u[i] == 0xE10D:
+            return True
+        i += 1 + ARGS.get(u[i], 0)
+    return False
 
 
 def entries(blob, exclude=EXCLUDE_BANKS):
@@ -230,7 +219,7 @@ def lines_of(blob, W, args, scope=None):
                     # string-final in every occurrence. RESET itself is left
                     # alone, because other callers use it to mean "codes that can
                     # end a message".
-                    if v in RESET and (v != 0xE106 or e106_clears(u, i)):
+                    if v in RESET and (v != 0xE106 or e106_clears(u, i) or fade_follows(u, i)):
                         if cur:
                             out.append((cur, ei, idx, _render_short(cur_units)))
                         cur, cur_units = 0, []
@@ -247,54 +236,50 @@ def lines_of(blob, W, args, scope=None):
     return out
 
 
-def main(argv):
+FAN_LINES = 70092             # floor: lines the fan script draws in this scope (a build draws about 76,000)
+
+
+def main():
     fan = None
     roms = []
-    it = iter(argv)
+    it = iter(_sys.argv[1:])
     for a in it:
         if a == '--fan-rom':
-            fan = next(it)
+            fan = next(it, None)
+            if fan is None:
+                A.cannot('--fan-rom needs a file')
         else:
             roms.append(a)
-    roms = roms or [_default_built()]
-    fan = fan or _default_fan()
+    fan = A.fan_rom(fan)
+    roms = roms or [None]
 
     args = {int(k, 16): v for k, v in
-            json.load(open(_os.path.join(_REPO, 'dump', 'ctrl_args.json'))).items()}
+            json.load(open(_os.path.join(A.REPO, 'dump', 'ctrl_args.json'))).items()}
     W, _px = fontwidths.widths(fan)
     if not W:
-        raise SystemExit('could not read the font advances out of %s' % fan)
+        A.cannot('could not read the font advances out of %s' % fan)
 
     print('box budget: %d real px      scope: %s (excludes banks %s)'
           % (BOX, MEASURE_SCOPE, sorted(EXCLUDE_BANKS)))
     print('advances from: %s' % _os.path.basename(fan))
-    print()
-    print('%-44s %8s %9s %7s  %s' % ('rom', 'lines', 'over %d' % BOX, 'max', 'widest at'))
-    worst_over = 0
-    all_over = []
+    bad = []
     for r in roms:
-        L = lines_of(spt_of(r), W, args)
-        over = [x for x in L if x[0] > BOX]
+        s = A.load(r)
+        L = lines_of(s.blob, W, args)
+        A.compared('lines of %s' % _os.path.basename(s.path), len(L), FAN_LINES)
+        over = sorted((x for x in L if x[0] > BOX), reverse=True)
         mx = max(L)
-        worst_over = max(worst_over, len(over))
-        all_over.append((_os.path.basename(r), sorted(over, reverse=True)))
-        print('%-44s %8d %9d %7d  entry %d str %d'
-              % (_os.path.basename(r)[:44], len(L), len(over), mx[0], mx[1], mx[2]))
-    # Real audit exit code (added 2026-09-27, alongside audit_widgets.py's own):
-    # any dialogue-font line over the 240px box on any ROM passed fails the
-    # run, so this can be wired into run_audits.sh instead of only read by eye.
-    if worst_over:
-        print('\nFAIL: %d line(s) over %dpx' % (worst_over, BOX))
-        for name, over in all_over:
-            if not over:
-                continue
-            print('\n  %s:' % name)
-            for px, ei, si, text in over[:200]:
-                print('    entry %-4d str %-4d  %5dpx  %s' % (ei, si, px, text))
+        print('  over %dpx: %d, widest %d px at entry %d str %d' % (BOX, len(over), mx[0], mx[1], mx[2]))
+        bad += [(x, _os.path.basename(s.path)) for x in over]
+    # any dialogue-font line over the box on any ROM passed fails the run
+    if bad:
+        print('\nFAIL: %d line(s) over %dpx' % (len(bad), BOX))
+        for (px, ei, si, text), name in bad[:200]:
+            print('BAD entry %d str %d: %d px in %s  %s' % (ei, si, px, name, ascii(text)))
         return 1
     print('\nPASS: no dialogue-font line over %dpx' % BOX)
     return 0
 
 
 if __name__ == '__main__':
-    _sys.exit(main(_sys.argv[1:]))
+    A.guard(main)

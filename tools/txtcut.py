@@ -26,14 +26,16 @@ stored instead.
 """
 import sys, os, re, struct, json
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import work   # noqa: E402
 from lz11 import decompress
 from nitro import ncgr, nclr, _sections
 from title_text import repack
 import txtcut_trim
 from PIL import Image
 
-SRC = 'dump/ds_fan/jpn/upcut_local.bin'
-LOC = 'dump/loc_en.json'
+# dump/ is the user's own data: beside the exe when frozen, not beside this module (paths.py)
+SRC = work('dump', 'ds_fan', 'jpn', 'upcut_local.bin')
+LOC = work('dump', 'loc_en.json')
 FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'txtcut_font.json')
 W, H = 256, 192
 X_BODY, X_BULLET, X_RIGHT = 11, 6, 244

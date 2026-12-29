@@ -34,6 +34,11 @@ mechanism until 2026-09-27's rework: traced to a general dstext.convert() gap
 and fixed at the source in dstext.py instead, so it no longer needs an entry
 here - see dstext.py's emit(), the paren-close reservation next to
 `PAREN_CLOSE`.
+
+206/8 (the Episode 3 cooking show, Capcom's own text) needs a break moved by
+several words, so its row is given as 'segs': slices of its own units with the
+breaks between them. Same hashes, same unit count. inject.py prints a warning
+when any row here does not apply.
 """
 import hashlib
 import os
@@ -50,6 +55,13 @@ LINEFIX = {
     (19, 26): {'hash': '66757bff2fcdc7d1',
                'edits': [(299, 0x0A, 0xFF3F), (295, 0xFF3F, 0x0A)],
                'want': '63d807f881ce069a'},
+    # The Episode 3 cooking show's opening line left "to" alone on the middle row. The first
+    # break moves up to the sentence end, so the rows are sentence / question / rest. Same
+    # number of units, so no saved place moves. 'segs' as in tools/sentence_breaks.py:
+    # (start, end) slices of the row's own units and literal structural units.
+    (206, 8): {'hash': 'a7d205185113e0cc',
+               'segs': [(0, 35), [0x0A, 0xE20D], (36, 49), [0xFF3F], (51, 93)],
+               'want': '17dda9202334eb66'},
 }
 
 
@@ -70,11 +82,16 @@ def apply(entry, string_index, units):
     u = list(units)
     if _key(u) != row['hash']:
         return units, False
-    for idx, frm, to in row['edits']:
+    for idx, frm, to in row.get('edits', ()):
         if not (0 <= idx < len(u)) or u[idx] != frm:
             return units, False
-    for idx, frm, to in row['edits']:
+    for idx, frm, to in row.get('edits', ()):
         u[idx] = to
+    if 'segs' in row:
+        n = len(u)
+        u = [x for s in row['segs'] for x in (u[s[0]:s[1]] if isinstance(s, tuple) else s)]
+        if len(u) != n:
+            return units, False
     if _key(u) != row['want']:
         return units, False
     return u, True

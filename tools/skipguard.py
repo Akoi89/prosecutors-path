@@ -54,8 +54,8 @@ then {E112 19} waiting for character 19 alone) - inserting {E112 0} between
 the two entrances would force them to fade in one after the other instead of
 together, so its insertion point is placed right after the EXISTING
 {E112 19}, preserving the paired-entrance shape and only adding the missing
-second wait. A hash mismatch at any site leaves that string untouched and is
-counted (and named) as a fallback, never a silent partial apply. No game text
+second wait. A hash mismatch at any site leaves that string untouched and stops
+the build, naming every such row (apply_all), never a silent partial apply. No game text
 is stored here, only unit-index positions and a hash of the unit stream.
 
 INSERTION DOES NOT SHIFT ANY STRING-INDEX OR JUMP ARGUMENT: every control-code
@@ -88,7 +88,7 @@ SKIPGUARD = {
     (213, 1):   {'hash': '0596b2ea0461572e', 'char': 35, 'insert_at': 10,   'want': '67840bf4aa663668'},
     (227, 0):   {'hash': '94f79da4c42d787b', 'char': 10, 'insert_at': 1254, 'want': '941af040c9c99df8'},
     (255, 0):   {'hash': '4cb17278e09d6cfd', 'char': 0,  'insert_at': 1038, 'want': 'c4a99d403ee2fe20'},
-    (356, 2):   {'hash': '25f1a68d84c266eb', 'char': 2,  'insert_at': 461,  'want': 'd5c0bee54fe5356e'},
+    (356, 2):   {'hash': '815c2e2a87c33caf', 'char': 2,  'insert_at': 461,  'want': '4a725c366ac1180f'},
     # the 4 fade-ins whose killer command shares the entrance's own box:
     # 69/19 splices AFTER the partner's existing {E112 19} - see the module
     # docstring's paired-entrance note.
@@ -109,7 +109,7 @@ def apply(entry, string_index, units):
     row's source hash matched and {E112 char} was spliced in; False when the
     source hash did not match, or the units at `insert_at` are not the shape
     this table expects (a different build of this string) - units are left
-    untouched and the caller counts and names a fallback."""
+    untouched and the caller names a fallback."""
     row = SKIPGUARD.get((entry, string_index))
     if row is None:
         return units, None
@@ -130,16 +130,17 @@ def patch_entry(entry_id, entry_bytes):
     (new_bytes, applied, fallback_sites) - `new_bytes` is entry_bytes
     unchanged and both `applied`/`fallback_sites` are 0/[] when nothing in
     this entry has a row; `fallback_sites` is a list of (entry, string) pairs
-    whose hash did not match (tools/linefix.py's own convention: a mismatch is
-    reported, not silently absorbed into "0 changed" - named here, not just
-    counted, so a stale row can be found without re-deriving it). The
+    that were not applied: hash mismatch, or no such string (named here, not
+    just counted, so a stale row can be found without re-deriving it). The
     string-terminator tail units (spt.tails - a live command argument can sit
     there, not just a 0) are read from the SOURCE entry and carried through
     unchanged into the rebuilt entry, exactly like every other string in it
     that this module does not touch."""
     rows = [si for (ei, si) in SKIPGUARD if ei == entry_id]
-    if not rows or not entry_bytes or entry_bytes[:4] != b' TPS':
+    if not rows:
         return entry_bytes, 0, []
+    if not entry_bytes or entry_bytes[:4] != b' TPS':
+        return entry_bytes, 0, [(entry_id, si) for si in sorted(rows)]
     h = parse(entry_bytes, True)[0]
     keep = _spt_tails(entry_bytes, True)
     S = list(all_strings(entry_bytes, True))
@@ -153,7 +154,25 @@ def patch_entry(entry_id, entry_bytes):
             changed += 1
         elif status is False:
             fallback_sites.append((entry_id, si))
+    fallback_sites += [(entry_id, si) for si in sorted(rows) if si >= len(S)]
     if not changed:
         return entry_bytes, 0, fallback_sites
     return (build_ds(new[0][1], new[1:], h['term'], h['scale'], h['last'], keep),
             changed, fallback_sites)
+
+
+def apply_all(entries):
+    """Run every SKIPGUARD row over `entries` (dict id -> bytes, changed in
+    place). Returns the number applied. Any listed row that was not applied
+    stops the build and is named."""
+    done, bad = 0, []
+    for ent in sorted({ei for ei, _si in SKIPGUARD}):
+        nd, c, sites = patch_entry(ent, entries.get(ent))
+        if c:
+            entries[ent] = nd
+            done += c
+        bad += sites
+    if bad:
+        raise SystemExit('skipguard: %d listed row(s) not found as expected, the build stops: %s'
+                         % (len(bad), ', '.join('DS[%d] str %d' % s for s in bad)))
+    return done

@@ -32,6 +32,7 @@ from PIL import Image
 
 LUMW = (0.299, 0.587, 0.114)
 W8 = np.array((3.0, 4.0, 2.0))
+from paths import work   # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 
 # The baked patches are imported by name from item_pics.NEWSPAPERS, which PyInstaller cannot see; these static imports are
@@ -460,7 +461,7 @@ def _main(argv):
         raise SystemExit('%s is not an indexed picture' % png)
     grid = np.asarray(im)
     import choice_strips as cs
-    fan = cs.Idlocal(open(os.path.join(os.path.dirname(HERE), 'dump', 'ds_fan', 'jpn', 'upcut_local.bin'), 'rb').read())
+    fan = cs.Idlocal(open(work('dump', 'ds_fan', 'jpn', 'upcut_local.bin'), 'rb').read())
     fan_grid = P.pic_grid(P._content(fan, entry))
     if grid.shape != fan_grid.shape:
         raise SystemExit('%s is %r, the picture is %r' % (png, grid.shape, fan_grid.shape))

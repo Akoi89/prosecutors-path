@@ -1,7 +1,7 @@
 # Building
 
 Everything here is optional. Ordinary use needs only the release binary or
-`python tools/build.py`, see the [README](README.md).
+`python tools/build.py`, see [DETAILS.md](DETAILS.md#building-it-yourself).
 
 This file covers the two things that aren't reproducible from a plain checkout:
 rebuilding `gk2port.exe`, and regenerating the three metadata files that ship in
@@ -221,4 +221,4 @@ gh release upload vX.Y.Z "xdelta/Prosecutors-Path-X.Y.Z-fan-base.xdelta"
 It is deliberately absent from `SHA256SUMS`, which CI writes from `dist/` before the
 upload happens; GitHub's own digest on the asset row is what a downloader checks. The
 patch is also outside the "no game data" claim in NOTICE, for the reason set out under
-[The patch file](README.md#the-patch-file) - encode it knowing that, or skip it.
+[The patch file](DETAILS.md#the-patch-file) - encode it knowing that, or skip it.

@@ -1,44 +1,19 @@
 # Audit 3: the option-widget banks (confrontation / Logic Chess lines, Logic
 # keywords). 453/454/455 (Mind Chess) must be one line each, no wider than the
 # real SMALL-font field the 2026-09-27 text-box sweep proved (SMALL_BANKS
-# below) - not a fan-relative comparison. Every other bank here (456/457,
-# description/Logic) keeps the older rule: no wider than the widest line the
+# below) - not a fan-relative comparison. 456/457 are drawn in the message box
+# (inject.py SMALL_WIDGET_BANKS comment), so their limit is its 240 px. The
+# description/Logic banks keep the older rule: no wider than the widest line the
 # fan translation ever put in that same widget, in the MAIN dialogue font.
 import os as _os
 import sys as _sys
 
-# Portable paths: the audits live in <repo>/audits and the toolchain in
-# <repo>/tools, so everything is found relative to this file rather than to any
-# one machine. The ROMs are yours and are located the same way build.py does it.
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it as the '
-                         'second argument')
-    return rom
-
-import sys, struct
-
-import spt, dstext
-import rowfold
-from inject import file_id
+import spt                                                    # noqa: E402
+import dstext                                                 # noqa: E402
+import fontwidths                                             # noqa: E402
 
 # SCOPE - what this does NOT look at:
 #   * ONLY the option-widget banks (453-457). Every other bank's line widths are
@@ -49,29 +24,14 @@ from inject import file_id
 #     line the fan itself drew, which is a MAIN-font measurement and means
 #     nothing for a SMALL-font widget (a capture of the option bar showed a
 #     row drawn clipped where a MAIN measurement said it still fit).
-#     456/457 and the description/Logic banks
-#     keep the older fan-relative MAIN comparison; nobody has proven their
-#     real per-bank field width the way 453/454/455 are now proven.
+#     456/457 are held to the 240 px of the message box; the description and
+#     Logic banks keep the older fan-relative MAIN comparison, their field
+#     widths have not been measured.
+#   * Rows exchanged within 453/454 are not seen: each still fits its field.
 #   * Measures rendered width only - says nothing about whether the text is right.
-
-# Optional ROM override, so a deliberately broken fixture can be audited
-# without touching out/. See rig\audit_fixtures.py.
-OURS_ROM = sys.argv[1] if len(sys.argv) > 1 else _default_built()
-
 
 CTRL = lambda v: 0xE000 <= v <= 0xF8FF
 BOXEND = {0xE102, 0xE104, 0xE106, 0xE185, 0xE081}
-
-def rom_spt(path):
-    rom = open(path, 'rb').read()
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, 'jpn/spt.bin')
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
-
-def entry(cont, i):
-    o, s = struct.unpack_from('<II', cont, i * 8)
-    return cont[o:o+s] if s else b''
 
 def lines_of(u):
     """widths of each display line, and the line count.
@@ -118,32 +78,6 @@ def small_lines_of(u, small_adv):
         out.pop()
     return out
 
-OURS = rowfold.fold_spt(rom_spt(OURS_ROM), OURS_ROM)
-_FAN_ROM = sys.argv[2] if len(sys.argv) > 2 else _default_fan()
-FAN  = rom_spt(_FAN_ROM)
-
-# Measure in the SAME units the build gates rows in. Standalone, dstext starts on
-# the estimate model, so before 2026-09-19 this audit reported estimate units for a
-# ROM wrapped in real pixels, and the two disagreed about which rows were over.
-# In real pixels bank 454's apparent overrun turns out to be well inside what the
-# fan itself drew, and bank 453 improves rather than regressing.
-try:
-    import fontwidths
-    _adv, _px = fontwidths.widths(_FAN_ROM)
-    if not dstext.use_real_widths(_adv, _px):
-        print('note: ROM advances unavailable; measuring with the estimate model')
-    _small_adv = fontwidths.small_widths(_FAN_ROM)
-except Exception:
-    print('note: ROM advances unavailable; measuring with the estimate model')
-    _small_adv = None
-if not _small_adv:
-    # 453/454/455 cannot be measured at all without this table - exit
-    # non-zero rather than silently pass them (they would in fact still fail,
-    # since small_lines_of() prices every glyph 9999 with no table, but that
-    # is an accident of that fallback, not a documented guarantee).
-    print('FAIL: SMALL-font advances unavailable; cannot measure 453/454/455')
-    sys.exit(1)
-
 # Fixed field widths the 2026-09-27 text-box sweep proved for the Mind Chess
 # SMALL-font banks (a capture of the option bar placed 453's field at 189; a
 # capture of the question bar plus the fan's own shipped rows placed 454's at
@@ -153,79 +87,53 @@ if not _small_adv:
 # fan-widest-row budget could.
 SMALL_BANKS = {453: 189, 454: 229, 455: 189}
 
+DIALOGUE_BANKS = {456: 240, 457: 240}     # drawn in the message box, MAIN font
 BANKS = [453, 454, 455, 456, 457, 395, 391, 432, 438]
-print('%-6s %8s %8s %8s %8s   %s' % ('entry', 'rows', 'fanmax', 'ourmax', 'over', 'multiline rows (ours)'))
-problems = []
-hard_over = []          # (entry, str, px, limit) - 453/454/455 past their proven field
-hard_multi = []         # (entry, str) - 453-457 rows that lost a second line
-for i in BANKS:
-    eo, ef = entry(OURS, i), entry(FAN, i)
-    if not eo or eo[:4] != b' TPS' or not ef or ef[:4] != b' TPS':
-        continue
-    try:
-        SO = {si: list(u) for si, a, ln, u in spt.all_strings(eo, True)}
-        SF = {si: list(u) for si, a, ln, u in spt.all_strings(ef, True)}
-    except Exception as e:
-        print(i, 'parse fail', e); continue
-    small_limit = SMALL_BANKS.get(i)
-    measure = (lambda u: small_lines_of(u, _small_adv)) if small_limit is not None else lines_of
-    fanmax = 0.0
-    for u in SF.values():
-        w = measure(u)
-        if w: fanmax = max(fanmax, max(w))
-    ourmax = 0.0
-    over = 0
-    multi = []
-    for si, u in SO.items():
-        w = measure(u)
-        if not w: continue
-        ourmax = max(ourmax, max(w))
-        if small_limit is not None:
-            # Absolute proven field width, not a fan-relative comparison: a
-            # SMALL-font budget was never set by "whatever the fan drew". Still
-            # floored by the row's OWN fan width (same principle as the other
-            # branch's per-row floor, and the general fix rule this project
-            # uses: never re-flag a line already inside the proven limit) -
-            # a handful of fan rows in 453
-            # (untranslated Japanese placeholders, and the "Temp." dev row
-            # itself, 453/54) sit over 189 unchanged by every build this
-            # pipeline can produce; only a row THIS build made wider than the
-            # fan's own is a build defect.
-            fw = measure(SF[si]) if si in SF else [0]
-            if max(w) > small_limit + 0.5 and max(w) > max(fw) + 0.5:
-                over += 1
-                problems.append((i, si, max(w), float(small_limit), max(fw)))
-                hard_over.append((i, si, max(w), small_limit))
-        else:
-            # compare against this row's own fan width too (per-row floor)
-            fw = measure(SF[si]) if si in SF else [0]
-            if max(w) > fanmax + 0.5 and max(w) > max(fw) + 0.5:
-                over += 1
-                problems.append((i, si, max(w), fanmax, max(fw)))
-        if i in (453, 454, 455, 456, 457) and len(w) > 1 and si in SF and len(measure(SF[si])) == 1:
-            multi.append(si)
-            if i in (453, 454, 455):
-                hard_multi.append((i, si))
-    print('%-6d %8d %8.0f %8.0f %8d   %s' % (i, len(SO), fanmax, ourmax, over,
-                                             (multi[:6] if multi else 'none')))
+FAN_ROWS = 2851               # floor: rows of these banks in the fan script
 
-print()
-print('rows wider than BOTH the widget max and their own fan row: %d' % len(problems))
-for p in problems[:20]:
-    print('   DS[%d] str%d  %.0fpx  (widget fan max %.0f, this row fan %.0f)' % p)
 
-print()
-if hard_over:
-    print('rows over their proven SMALL field width: %d' % len(hard_over))
-    for i, si, px, lim in hard_over[:20]:
-        print('   DS[%d] str%d  %.0fpx  (field %d)' % (i, si, px, lim))
-if hard_multi:
-    print('rows that lost a second line (453-455, must stay one line): %d' % len(hard_multi))
-    for i, si in hard_multi[:20]:
-        print('   DS[%d] str%d' % (i, si))
-if hard_over or hard_multi:
-    print('\nFAIL: %d row(s) over field, %d row(s) lost a line'
-          % (len(hard_over), len(hard_multi)))
-    sys.exit(1)
-print('\nPASS: every 453/454/455 row fits its proven SMALL field and one line')
-sys.exit(0)
+def main():
+    fan_rom = A.fan_rom(_sys.argv[2] if len(_sys.argv) > 2 else None)
+    s = A.load(_sys.argv[1] if len(_sys.argv) > 1 else None, _sys.argv[2] if len(_sys.argv) > 2 else None)
+    # Measure in the SAME units the build gates rows in: on the estimate model this audit
+    # disagreed with a ROM wrapped in real pixels about which rows were over.
+    adv, px = fontwidths.widths(fan_rom)
+    if not dstext.use_real_widths(adv, px):
+        A.cannot('cannot read the dialogue font advances from %s' % fan_rom)
+    small_adv = fontwidths.small_widths(fan_rom)
+    if not small_adv:
+        A.cannot('cannot read the SMALL font advances; 453/454/455 cannot be measured')
+
+    total = 0
+    hits = []
+    print('%-6s %8s %8s %8s %8s' % ('entry', 'rows', 'fanmax', 'ourmax', 'over'))
+    for i in BANKS:
+        if i not in s.ours:
+            A.cannot('the fan script has no bank %d' % i)
+        limit = SMALL_BANKS.get(i)
+        measure = (lambda u: small_lines_of(u, small_adv)) if limit is not None else lines_of
+        fanmax = max(max(measure(u)) for u in s.fan[i])
+        if i in DIALOGUE_BANKS:
+            limit = DIALOGUE_BANKS[i]
+        ourmax, over = 0.0, 0
+        for j, u in enumerate(s.ours[i]):
+            total += 1
+            w, fw = measure(u), measure(s.fan[i][j])
+            ourmax = max(ourmax, max(w))
+            # A row the fan itself drew that wide is the fan's own (453 holds a few untranslated
+            # rows and a developer placeholder over the field); only a row this build widened counts.
+            bound = limit if limit is not None else fanmax
+            if max(w) > bound + 0.5 and max(w) > max(fw) + 0.5:
+                over += 1
+                hits.append((i, j, '%.0f px, the limit is %.0f (fan row %.0f)' % (max(w), bound, max(fw))))
+            if i in (453, 454, 455) and len(w) > 1 and len(fw) == 1:
+                hits.append((i, j, 'lost its single line (%d lines)' % len(w)))
+        print('%-6d %8d %8.0f %8.0f %8d' % (i, len(s.ours[i]), fanmax, ourmax, over))
+    A.compared('rows of the widget banks', total, FAN_ROWS)
+    print('problems: %d' % len(hits))
+    for i, j, why in hits:
+        print('BAD entry %d str %d: %s' % (i, j, why))
+    return 1 if hits else 0
+
+
+A.guard(main)

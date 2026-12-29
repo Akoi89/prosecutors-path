@@ -37,6 +37,10 @@ itself ships (entry 95 str 16, a {00} right after {E121} at the seam DELTA
 2's seam-cue restoration copies verbatim from the fan) is accepted, and
 nothing else is.
 
+Also BAD: a string with more of a 0xFFFF, kana or kanji unit than the fan's string has, which
+is Japanese or a stray terminator left in text (U+30A7 is exempt: the fan font draws e-grave
+there).
+
     python audits\\audit_zeros.py
 
 SCOPE - what this does NOT look at:
@@ -46,12 +50,8 @@ SCOPE - what this does NOT look at:
     "the fan's own stray zero, copied forward," not a formal proof of
     provenance. A coincidental 4-unit match elsewhere would be misjudged; none
     is known to exist.
-  * A string index present in ours but missing entirely from the fan's parse
-    has no fan zeros to compare against, so any zero in it is always flagged -
-    there is nothing to accept it against.
-  * An entry present in the built ROM whose strings (or the fan's matching
-    entry's strings) fail to parse (spt.all_strings raises) is skipped
-    entirely for that entry - counted and printed, not swallowed.
+  * A missing entry, a parse failure or a different string count stops the run (exit 1,
+    the entry named).
   * This does not simulate the ARM9 interpreter or re-derive the DS arity
     table; it trusts dstext.ARGS, the same table tools/inject.py's own guard
     uses, so a code missing from that table would be misread here exactly as
@@ -61,64 +61,34 @@ SCOPE - what this does NOT look at:
     path and the localization-table patches alike, and would catch a zero
     from a path nobody has written yet.
 """
+import collections
 import os as _os
 import sys as _sys
 
-# Portable paths: the audits live in <repo>/audits and the toolchain in
-# <repo>/tools, so everything is found relative to this file rather than to any
-# one machine. The ROM is yours and is located the same way build.py does it.
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-# The fan spt.bin is the ground truth (see the method above) and ships in
-# dump/ - the same file tools/inject.py itself opens - so no raw fan ROM has
-# to be found or hashed just to run this audit.
-def _default_fan_spt():
-    p = _os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'spt.bin')
-    if not _os.path.exists(p):
-        raise SystemExit('no fan spt.bin at %s - run a build (or --skip-extract) once '
-                         'first, or pass one as the second argument' % p)
-    return p
-
-
-import struct
-
-import spt
-import rowfold
-from dstext import ARGS
-from inject import file_id
-
-# Optional overrides, so a deliberately broken fixture can be audited without
-# touching out/ or dump/. See audits/audit_fixtures.py.
-OURS_ROM = _sys.argv[1] if len(_sys.argv) > 1 else _default_built()
-FAN_SPT_PATH = _sys.argv[2] if len(_sys.argv) > 2 else _default_fan_spt()
+import spt                                                    # noqa: E402
+from dstext import ARGS                                       # noqa: E402
 
 MATCH_WINDOW = 4  # units of preceding context that must match to allow a zero
+ACCENT_SLOT = 0x30A7
 
 
-def rs(rom, path):
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, path)
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
+def foreign(u):
+    """Count of each 0xFFFF, kana and kanji unit in text position."""
+    return collections.Counter(v for v in text_units(u) if v != ACCENT_SLOT
+                               and (v == 0xFFFF or 0x3040 <= v <= 0x30FF or 0x4E00 <= v <= 0x9FFF))
 
 
-def entry(c, i):
-    o, s = struct.unpack_from('<II', c, i * 8)
-    return c[o:o + s] if s else b''
+def text_units(u):
+    i, n = 0, len(u)
+    while i < n:
+        if 0xE000 <= u[i] <= 0xF8FF:
+            i += 1 + ARGS.get(u[i], 0)
+        else:
+            yield u[i]
+            i += 1
 
 
 def zero_positions(u, length):
@@ -142,62 +112,42 @@ def preceding(u, k):
     return u[max(0, k - MATCH_WINDOW):k]
 
 
-ROM = open(OURS_ROM, 'rb').read()
-SPT = rowfold.fold_spt(rs(ROM, 'jpn/spt.bin'), OURS_ROM)
-FAN_SPT = open(FAN_SPT_PATH, 'rb').read()
+def main():
+    s = A.load(_sys.argv[1] if len(_sys.argv) > 1 else None, _sys.argv[2] if len(_sys.argv) > 2 else None)
+    fan = A.container(s.fan_blob)
+    walked = found = allowed = 0
+    hits, strays = [], []
+    for i in sorted(s.ours):
+        fan_strs = {j: (length, u) for j, _, length, u in spt.all_strings(fan[i], True)}
+        for j, _, length, u in spt.all_strings(s.entries[i], True):
+            walked += 1
+            extra = foreign(u) - foreign(fan_strs.get(j, (0, ()))[1])
+            if extra:
+                strays.append((i, j, sorted(extra.items())))
+            zeros = zero_positions(u, length)
+            if not zeros:
+                continue
+            fan_length, fan_u = fan_strs.get(j, (0, ()))
+            fan_zeros = zero_positions(fan_u, fan_length) if fan_u else []
+            for k in zeros:
+                found += 1
+                win = preceding(u, k)
+                if any(preceding(fan_u, fk) == win for fk in fan_zeros):
+                    allowed += 1
+                else:
+                    hits.append((i, j, k, win))
+    A.compared('strings', walked, A.FAN_STRINGS)
+    print('zero-in-text-position units found: %d' % found)
+    print('zeros allowed as the fan\'s own: %d' % allowed)
+    print('BAD - zeros not accounted for by the fan: %d' % len(hits))
+    for i, j, k, win in hits:
+        # ascii(): the preceding units can hold Japanese, which a cp1252 console cannot print
+        print('BAD entry %d str %d: unit %d is 0000, preceding %s' % (i, j, k, ascii(spt.render(win))))
+    print('BAD - strings with more 0xFFFF, kana or kanji than the fan\'s: %d' % len(strays))
+    for i, j, extra in strays:
+        print('BAD entry %d str %d: %s more than the fan has'
+              % (i, j, ', '.join('U+%04X x%d' % x for x in extra)))
+    return 1 if hits or strays else 0
 
-n = struct.unpack_from('<I', SPT, 0)[0] // 8
-strings_walked = 0
-zeros_found = 0
-zeros_allowed = 0
-hits = []
-parse_failures = 0
 
-for i in range(n):
-    e = entry(SPT, i)
-    if e[:4] != b' TPS':
-        continue
-    fe = entry(FAN_SPT, i)
-    try:
-        strs = [(j, length, u) for j, _, length, u in spt.all_strings(e, True)]
-    except Exception:
-        parse_failures += 1
-        continue
-    fan_strs = {}
-    if fe[:4] == b' TPS':
-        try:
-            fan_strs = {j: (length, u) for j, _, length, u in spt.all_strings(fe, True)}
-        except Exception:
-            parse_failures += 1
-            fan_strs = {}
-    for j, length, u in strs:
-        strings_walked += 1
-        zeros = zero_positions(u, length)
-        if not zeros:
-            continue
-        fan_length, fan_u = fan_strs.get(j, (0, ()))
-        fan_zeros = zero_positions(fan_u, fan_length) if fan_u else []
-        for k in zeros:
-            zeros_found += 1
-            ours_win = preceding(u, k)
-            allowed = any(preceding(fan_u, fk) == ours_win for fk in fan_zeros)
-            if allowed:
-                zeros_allowed += 1
-            else:
-                hits.append((i, j, k, ours_win))
-
-print('strings walked: %d' % strings_walked)
-print('entries that failed to parse (skipped): %d' % parse_failures)
-print('zero-in-text-position units found: %d' % zeros_found)
-print('zeros allowed as the fan\'s own: %d' % zeros_allowed)
-print('BAD - zeros not accounted for by the fan: %d' % len(hits))
-for i, j, k, win in hits[:40]:
-    # ascii() rather than the raw render: the preceding units can carry literal
-    # Japanese text (an untranslated record), and a subprocess harness that
-    # captures this script's stdout under a non-UTF-8 console encoding (the
-    # default on Windows) crashes decoding it otherwise - see audit_fixtures.py.
-    print('  entry %d str %d unit %d  preceding: %s' % (i, j, k, ascii(spt.render(win))))
-if len(hits) > 40:
-    print('... and %d more' % (len(hits) - 40))
-if hits:
-    _sys.exit(1)
+A.guard(main)

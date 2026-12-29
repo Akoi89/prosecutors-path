@@ -10,6 +10,15 @@ broken because it silently compared nothing.
 This breaks a COPY of the ROM in exactly the way each audit claims to detect and
 checks the audit notices. out/ is never touched.
 
+"Notices" means one thing only: the audit exits 1 without a traceback and prints a BAD line naming
+an entry (or strip, or slot) that was planted, a line it does not print for the clean ROM. Exit 2, a
+crash, or output that merely changed is not detection.
+
+SCOPE - what this does NOT prove: audit_plates.py, audit_typography.py (both have a --selftest),
+and audit_item_pics.py have no fixture here (romdiff.py only its refusals); no fixture exchanges rows or boxes,
+or damages a picture other than the title strips. The stale-list and uncovered-reason checks are tested in
+tools/test_build_guards.py.
+
 WHAT IT HAS ALREADY CAUGHT: audit_empty gave byte-identical output on a ROM with
 400 box-ends stripped out - because it looks for strings empty of TEXT and only
 PRINTS box counts, never tests them. The v1.4.2 defect class had no standing audit
@@ -56,6 +65,7 @@ def _default_fan():
     return rom
 
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -63,6 +73,8 @@ import sys
 import tempfile
 
 
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                          # noqa: E402
 import spt                                    # noqa: E402
 import rowfold                                # noqa: E402
 from dstext import ARGS                       # noqa: E402
@@ -585,14 +597,28 @@ def _centre_site(rom):
 
 def break_centring_row(rom):
     """Put DS[327] str 0's title row back to an {E20D} row at engine offset 10: the
-    {E050 11} the converter wrote becomes {E20D}{E20D} (a second {E20D} inside an open row is
-    only a code, so the row keeps its 219 px and n stays (240 - 219) // 2 = 10). Two units,
-    same width. Needs a FIXED build; a pre-fix ROM already fails the audit clean."""
+    {E050 11} the converter wrote becomes {E040}{E20D} ({E040} only ends a colour, so the row
+    keeps its 219 px and n is (240 - 219) // 2 = 10). Two units, same width.
+    Needs a FIXED build; a pre-fix ROM already fails the audit clean."""
     out, off = _centre_site(rom)
     if off is None:
         return bytes(rom), 0
-    out[off - 2:off] = enc(0xE20D)
+    out[off - 2:off] = enc(0xE040)
     out[off:off + 2] = enc(0xE20D)
+    return bytes(out), 1
+
+
+def break_centring_twice(rom):
+    """Put a second {E20D} into the location card of DS[4] str 4: the {E041}{E107 3} in front of
+    its {E20D}{E107 2} becomes {E20D}{E107 3}, the fault a console photo showed on 2026-12-28."""
+    a, b = spt_span(rom)
+    out = bytearray(rom)
+    old = b''.join(enc(u) for u in (0xE041, 0xE107, 3, 0xE20D, 0xE107, 2, 0xE041))
+    o, s = struct.unpack_from('<II', bytes(rom[a:b]), 4 * 8)
+    at = bytes(rom[a + o:a + o + s]).find(old)
+    if at < 0:
+        return bytes(rom), 0
+    out[a + o + at:a + o + at + 2] = enc(0xE20D)
     return bytes(out), 1
 
 
@@ -962,6 +988,118 @@ def break_hotspot_burnmark(rom):
 #   'rom'     the audit takes a ROM path; the fixture is a broken copy of out/
 #   'idlocal' the audit reads the FAN idlocal.bin; the fixture is a broken copy of
 #             that file and the clean run is the audit's default input
+def _strings(rom):
+    """(entry, string, absolute offset, units) of every string of the built script."""
+    for i, base, e in _tps_entries(rom):
+        h, recs = spt.parse(e, True)
+        starts = [h['dstart']] + [r[1] for r in recs]
+        lens = [h['lead']] + [r[2] for r in recs]
+        for j, (s, n) in enumerate(zip(starts, lens)):
+            yield i, j, base + s, spt.units(e[s:], n)
+
+
+def _patch(rom, off, k, units):
+    out = bytearray(rom)
+    for n, v in enumerate(units):
+        out[off + 2 * (k + n):off + 2 * (k + n) + 2] = enc(v)
+    return bytes(out)
+
+
+def _text_positions(u):
+    k = 0
+    while k < len(u):
+        if 0xE000 <= u[k] <= 0xF8FF:
+            k += 1 + ARGS.get(u[k], 0)
+        else:
+            yield k
+            k += 1
+
+
+def _set_argument(rom, code, value):
+    for _, _, off, u in _strings(rom):
+        for k, v, _a in A.commands(u):
+            if v == code:
+                return _patch(rom, off, k + 1, [value]), 1
+    return rom, 0
+
+
+def break_layout_count(rom):
+    """One box end {E102} becomes {E104}: no audit of boxes sees it, the per-string count does."""
+    return swap_code(rom, 0xE102, 0xE104, 1)
+
+
+def break_text_speed(rom):
+    return _set_argument(rom, 0xE107, 60000)
+
+
+def break_pause_length(rom):
+    return _set_argument(rom, 0xE108, 60000)
+
+
+def break_accepted_value(rom):
+    """Move DS[330] str 0's accepted camera pan: the accepted values are exact."""
+    for i, j, off, u in _strings(rom):
+        if (i, j) == (330, 0):
+            for k, v, a in A.commands(u):
+                if v == 0xE142:
+                    return _patch(rom, off, k + 1, [a[0] + 8]), 1
+    return rom, 0
+
+
+def break_plate_repeat(rom):
+    """Delete a repeated {E101} from DS[151] str 0 (three spaces in its place)."""
+    for i, j, off, u in _strings(rom):
+        if (i, j) == (151, 0):
+            seen = set()
+            for k, v, a in A.commands(u):
+                if v == 0xE101:
+                    if a in seen:
+                        return _patch(rom, off, k, [0xFF3F] * (1 + len(a))), 1
+                    seen.add(a)
+    return rom, 0
+
+
+def break_short_box(rom):
+    """Cut the first box of 8 or more characters of a dialogue string down to two."""
+    for i, j, off, u in _strings(rom):
+        if i in (395, 432) or j == 0:
+            continue
+        box = []
+        for k in range(len(u)):
+            if u[k] == 0xE102 and len(box) >= 8:
+                out = rom
+                for p in box[2:]:
+                    out = _patch(out, off, p, [0xFF3F])
+                return out, 1
+            if u[k] not in (0x0A, 0x20, 0x3000, 0xFF3F, 0) and k in set(_text_positions(u)):
+                box.append(k)
+            elif u[k] in (0xE102, 0xE104):
+                box = []
+    return rom, 0
+
+
+def break_card_rows(rom):
+    """Turn the spaces of a Logic card (bank 432) into new lines."""
+    for i, j, off, u in _strings(rom):
+        if i == 432:
+            spaces = [k for k in _text_positions(u) if u[k] == 0xFF3F]
+            if len(spaces) >= 8:
+                out = rom
+                for k in spaces[:8]:
+                    out = _patch(out, off, k, [0x0A])
+                return out, 1
+    return rom, 0
+
+
+def break_kana(rom):
+    """One letter becomes a kana: Japanese left in the text."""
+    for i, j, off, u in _strings(rom):
+        for k in _text_positions(u):
+            if 0xFF21 <= u[k] <= 0xFF5A:
+                return _patch(rom, off, k, [0x3042]), 1
+    return rom, 0
+
+
 FIXTURES = [
     ('audit_boxes.py',   'strip box-ends from many strings (the v1.4.2 defect)', break_boxes,   'rom'),
     ('audit_cmdloss.py', 'delete DS-only E041 codes (the v1.4.3 hang)',          break_dsonly,  'rom'),
@@ -978,6 +1116,7 @@ FIXTURES = [
     ('audit_indexargs.py', "decrement DS[11] str 3's first {E200} argument position 1 by one (62 -> 61: the Mind Chess option would read a dev placeholder)", break_indexarg_e200, 'rom'),
     ('audit_dangling_wait.py', "point DS[185] str 1's first {E14B} at character 99, one the string never placed (the issue 3 Case 3 freeze shape)", break_dangling_wait, 'rom'),
     ('audit_centring.py', "turn DS[327] str 0's {E050 11} title row back into an {E20D} row at engine offset 10 (219 px: drawn flush left, the title327 fault)", break_centring_row, 'rom'),
+    ('audit_centring.py', "put a second {E20D} into the location card row of DS[4] str 4 (moved twice, ends at the right edge)", break_centring_twice, 'rom'),
     ('audit_centring.py', "change DS[327] str 0's static {E050 11} to {E050 10} (an offset the engine reads as a newline)", break_centring_static, 'rom'),
     ('audit_centring.py', "plant an {E20D} on DS[206] str 8's third row, 239 px: engine offset 0, the end-of-text unit that printed the box empty", break_centring_zero, 'rom'),
     ('audit_staging.py', "set DS[99] str 5's second {E15B} x argument back to 192 (the Case 2 camera fault)", break_staging, 'rom'),
@@ -986,28 +1125,72 @@ FIXTURES = [
     ('audit_zeros.py', "zero one ordinary text unit in DS[0] str 4 (a stray literal 0x0000 in text position - the DELTA 5 zero-in-text hang)", break_zero_text, 'rom'),
     ('measure_linewidth.py', "widen DS[18] str5 (a narration line with no {E101}) past 240px - the 2026-09-27 blind-spot fix", break_narration_width, 'rom'),
     ('audit_hotspots.py', "put com/cutdata.bin slot 47 back to the JP-retail rectangle (111,131)-(187,147) - the pre-hotfix box that misses 'burn'/'mark'", break_hotspot_burnmark, 'rom'),
+    ('audit_cmdloss.py', 'turn one box end E102 into E104', break_layout_count, 'rom'),
+    ('audit_cmdloss.py', 'set one text speed {E107} to 60000', break_text_speed, 'rom'),
+    ('audit_cmdloss.py', 'set one pause {E108} to 60000', break_pause_length, 'rom'),
+    ('audit_indexargs.py', "change the accepted camera pan of DS[330] str 0", break_accepted_value, 'rom'),
+    ('audit_boxes.py',   'delete one repeated speaker plate in DS[151] str 0', break_plate_repeat, 'rom'),
+    ('audit_boxes.py',   'cut one box to two letters', break_short_box, 'rom'),
+    ('audit_boxes.py',   'give one Logic card eight more rows', break_card_rows, 'rom'),
+    ('audit_zeros.py',   'put one kana in the text', break_kana, 'rom'),
 ]
 
 
+def refusals(clean_path, rom):
+    """(what, [script and arguments]) - runs that must end in exit 2 with CANNOT RUN."""
+    fan = _default_fan()
+    cut = os.path.join(WORK, 'cut.nds')
+    open(cut, 'wb').write(rom[:len(rom) // 3])
+    # most lines gone: every new line in place of text, in one string out of five
+    out = bytearray(rom)    # one copy, patched in place: _patch copies the whole ROM
+    for n, (_i, _j, off, u) in enumerate(_strings(rom)):
+        if n % 5 == 0:
+            for k in _text_positions(u):
+                if u[k]:
+                    out[off + 2 * k:off + 2 * k + 2] = enc(0x0A)
+    thin = os.path.join(WORK, 'thin.nds')
+    open(thin, 'wb').write(out)
+    if os.path.exists(rowfold.manifest_path(clean_path)):
+        shutil.copyfile(rowfold.manifest_path(clean_path), rowfold.manifest_path(thin))
+    return [
+        ('the fan ROM given as the build', ['audit_arity.py', fan]),
+        ('romdiff with the fan ROM as the new one', ['romdiff.py', clean_path, fan]),
+        ('romdiff with a ROM cut to a third', ['romdiff.py', clean_path, cut]),
+        ('typography against itself', ['audit_typography.py', clean_path, clean_path]),
+        ('most drawn lines gone', ['measure_linewidth.py', thin]),
+    ]
+
+
 def run_full(script, arg):
-    """(stdout, returncode) for one audit invocation."""
+    """(stdout and stderr, returncode) for one audit invocation."""
     cmd = [sys.executable, os.path.join(RIG, script)] + ([arg] if arg else [])
     p = subprocess.run(cmd, capture_output=True, text=True, timeout=1800)
-    return p.stdout.strip(), p.returncode
+    return (p.stdout + p.stderr).strip(), p.returncode
 
 
-def run(script, arg):
-    return run_full(script, arg)[0]
+def _entries(blob):
+    n = struct.unpack_from('<I', blob, 0)[0] // 8
+    out = []
+    for i in range(n):
+        o, sz = struct.unpack_from('<II', blob, i * 8)
+        out.append(blob[o:o + (sz & 0x7FFFFFFF)] if sz else b'')
+    return out
 
 
-def _first_diff(clean, dirty):
-    """The first output line that changed, so the summary says WHAT the audit
-    noticed rather than only that something differed."""
-    c, d = clean.splitlines(), dirty.splitlines()
-    for x, y in zip(c, d):
-        if x != y:
-            return y.strip()
-    return (d[len(c)] if len(d) > len(c) else '').strip()
+def planted(script, clean_rom, broken, kind):
+    """The names the audit has to print: the script entries or title strips that differ."""
+    if script == 'audit_hotspots.py':
+        return {'slot 47'}
+    if kind == 'idlocal':
+        base = open(os.path.join(A.REPO, 'dump', 'ds_fan', 'jpn', 'idlocal.bin'), 'rb').read()
+        return {'strip %d' % i for i, (x, y) in enumerate(zip(_entries(base), _entries(broken))) if x != y}
+    a = _entries(A.file_of(clean_rom, 'jpn/spt.bin', 'the clean ROM'))
+    b = _entries(A.file_of(broken, 'jpn/spt.bin', 'the fixture'))
+    return {'entry %d' % i for i, (x, y) in enumerate(zip(a, b)) if x != y}
+
+
+def bad_lines(out):
+    return [ln for ln in out.splitlines() if ln.startswith('BAD ')]
 
 
 def main():
@@ -1039,49 +1222,32 @@ def main():
         if kind == 'rom' and _os.path.exists(rowfold.manifest_path(clean_path)):
             _mf = rowfold.manifest_path(path)
             shutil.copyfile(rowfold.manifest_path(clean_path), _mf)
-        if script in ('audit_indexargs.py', 'audit_zeros.py', 'audit_staging.py',
-                      'audit_widgets.py', 'measure_linewidth.py', 'audit_tails.py',
-                      'audit_hotspots.py', 'audit_dangling_wait.py', 'audit_centring.py'):
-            # should-fix 2: an audit that already fails on the clean ROM would
-            # make the ordinary text-diff test trivially pass. Require the
-            # clean ROM to exit 0 (nothing wrong) and the broken copy to
-            # exit 1 (audit_indexargs.py's / audit_zeros.py's / audit_widgets.py's
-            # / measure_linewidth.py's own sys.exit(1)/return 1 on any hit).
-            # audit_widgets.py added 2026-09-27 when it gained a real exit
-            # code (rc=1 on any bank-453/454/455 row over its proven SMALL
-            # field, or any 453-455 row that lost a line) - before that it
-            # only ever printed, so the text-diff path below was the only way
-            # to prove break_widgets (bank 453, still exercised here) was
-            # noticed at all.
-            # measure_linewidth.py added the same day, when its scope widened
-            # to measure narration (strings with no {E101}) as well as
-            # dialogue - see break_narration_width above, which this entry
-            # exercises.
-            # audit_tails.py gained its own exit code in the skip-guard round 2
-            # fix (it previously only ever printed a LOST count) - break_tails
-            # below (zeroing every kept fan tail) is the same fixture that used
-            # to only be provable by a text diff.
-            clean_out, clean_rc = run_full(script, clean_arg)
-            dirty_out, dirty_rc = run_full(script, path)
-            ok = clean_rc == 0 and dirty_rc == 1
-            print('  clean exit: %d  dirty exit: %d' % (clean_rc, dirty_rc))
-            if ok:
-                print('  first changed line: %s' % _first_diff(clean_out, dirty_out))
-            else:
-                print('  >>> exit codes do not prove detection (clean=%d dirty=%d, want 0/1)'
-                      % (clean_rc, dirty_rc))
+        clean_out, clean_rc = run_full(script, clean_arg)
+        dirty_out, dirty_rc = run_full(script, path)
+        names = planted(script, rom, broken, kind)
+        seen = set(bad_lines(clean_out))
+        hits = [ln for ln in bad_lines(dirty_out) if ln not in seen
+                and any(re.match(r'BAD %s\b' % re.escape(x), ln) for x in names)]
+        ok = (clean_rc in (0, 1) and dirty_rc == 1 and bool(hits)
+              and 'Traceback' not in clean_out + dirty_out)
+        print('  clean exit: %d  dirty exit: %d  planted: %d' % (clean_rc, dirty_rc, len(names)))
+        if ok:
+            print('  %s' % hits[0])
         else:
-            clean, dirty = run(script, clean_arg), run(script, path)
-            ok = clean != dirty
-            print('  audit notices: %s' % ok)
-            if ok:
-                print('  first changed line: %s' % _first_diff(clean, dirty))
-            else:
-                print('  >>> identical output on an input it should object to')
+            print('  >>> not detected: want exit 1 and a new BAD line naming one of %s'
+                  % sorted(names)[:8])
         results.append((script, 'DETECTED' if ok else 'MISSED'))
         os.remove(path)
         if _mf:
             os.remove(_mf)
+
+    for what, argv in refusals(clean_path, rom):
+        print('\n=== refusal: %s ===' % what)
+        p = subprocess.run([sys.executable, os.path.join(RIG, argv[0])] + argv[1:],
+                           capture_output=True, text=True, timeout=1800)
+        ok = p.returncode == 2 and 'CANNOT RUN' in p.stdout and 'Traceback' not in p.stdout + p.stderr
+        print('  exit %d' % p.returncode)
+        results.append(('refusal: ' + what, 'DETECTED' if ok else 'MISSED'))
 
     print('\n=== summary ===')
     for s, r in results:

@@ -197,7 +197,10 @@ def apply(dumpdir, rom_path, log=print, version=None, any_rom=False):
 
     # 6) the room map and the two log tables: fan character names re-lettered
     #    in place with the official ones, on the container txtcut just wrote
-    names_bin, nrepl, nlog = cg_names.build(cut_bin, t)
+    names_bin, nrepl, nlog = cg_names.build(cut_bin, t, any_rom)
+    for l in nlog:
+        if 'NOT re-lettered' in l:
+            log('close-up graphics: ' + l)
     log('close-up graphics re-lettered with official names: %d' % len(nrepl))
 
     # 7) the six close-up ARTWORKS with lettering baked in (briefing diagrams,
@@ -267,7 +270,8 @@ def apply(dumpdir, rom_path, log=print, version=None, any_rom=False):
         log('map pieces and plans: not redrawn (see reason above)')
 
     # 7h) the plans in Capcom's wording, in the fan's own lettering (jpn/upcut_local.bin 36, 40, 48, 52,
-    #     78, 80, 82: the prison and the detention center; 102: the Zodiac Hall plan; 114: the Zodiac
+    #     78, 80, 82: the prison and the detention center; 102: the Zodiac Hall plan; 238: the statue
+    #     room's Elevator; jpn/cutobj_local.bin 4: the yard highlight over plan 40, after 7e; 114: the Zodiac
     #     Hall leaflet, swapped whole from Capcom's picture; 116: the information board's temperatures);
     #     after the last step that writes upcut_local; its entries are its own (see tools/plan_labels.py)
     import plan_labels

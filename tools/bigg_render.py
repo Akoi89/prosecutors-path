@@ -11,6 +11,7 @@ Nothing here ships with the ROM: the images are written under --out only.
 """
 import os, sys, argparse
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import work   # noqa: E402
 import numpy as np
 from PIL import Image, ImageDraw
 import gfx_views as gv
@@ -100,7 +101,7 @@ def layouts(fan_rom, new_rom_layouts, out):
     idl = Idlocal(rom_file(fan_rom, 'jpn/upcut_local.bin'))
     blob = idl.blob(264)
     pal = nclr(idl.blob(265)); pal = pal + [(255, 0, 255)] * (256 - len(pal))
-    tex = bb.bigg_ground.load_textures(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'dump'))
+    tex = bb.bigg_ground.load_textures(work('dump'))
     g0 = gv.raw_grid(blob)
     crop = (40, 92, 160, 130)
     imgs, notes = [], []

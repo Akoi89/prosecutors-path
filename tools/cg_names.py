@@ -15,7 +15,7 @@ pixel tighter than the screens, centred on their room.
 Runs AFTER txtcut.py on the same container:
     python tools/cg_names.py IN_upcut_local.bin OUTDIR [--rom in.nds out.nds]
 """
-import sys, os, struct, json
+import sys, os, struct, json, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from nitro import ncgr, nclr, _sections
 from title_text import repack
@@ -28,10 +28,12 @@ from PIL import Image
 MAP_FONT = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'map_font.json')
 INK100, HALO100, TAN100 = (82, 82, 82), (247, 239, 231), (189, 165, 140)
 HALO100B = (222, 214, 198)   # the halo's diagonal corners, a softer tone
+HALL100, LIFT100, OUT100 = (189, 181, 173), (165, 156, 140), (107, 107, 107)      # the grounds of the fountain hall, the lift and the outside
 
 WHITE, CYAN = (255, 255, 255), (165, 214, 231)
 INK_LOG = (74, 74, 74)
-_ROWS = [(y + 1, y + 19) for y in range(30, 190, 20)]          # the table's cell rows between its horizontal lines
+# the table's cell rows between its horizontal lines, and the one row of the cell the picture's bottom edge cuts off
+_ROWS = [(y + 1, y + 19) for y in range(30, 190, 20)] + [(191, 191)]
 # fill rectangles (x0, y0, x1, y1, colour), applied before the words: the old "April 4" underline goes, the one under the new
 # "April 4" is drawn at the right, and the column line at x 136 moves to 156
 LOG_OPS = ([(8, 23, 104, 23, WHITE), (160, 23, 247, 23, CYAN)]
@@ -47,21 +49,28 @@ EDITS = {
     # the contest map: Capcom's own English map (Collection cut02_003_eng) labels
     # the rooms Gusto's / Scone's / Tangaroa's / Frost's; the second line "Room"
     # stays as the fan drew it. Only the label's ink and halo are erased, since
-    # the wedge outlines share the dark colour.
+    # the wedge outlines share the dark colour. The same picture letters the fan's
+    # Fountain Patio / EV / Gardens as Fountain Hall / Elevator / Garden; the lift is
+    # EL here ("Elevator" is wider than its room), as on the plain plan of the hall
+    # (upcut_local 102, tools/plan_labels.py). Each of these three names its own ground,
+    # and the outside's halo corners take the lighter grey the fan gave them there.
     100: {'ground': TAN100, 'erase': [INK100, HALO100, HALO100B], 'face': 'map',
           'edits': [{'box': (40, 42, 98, 56), 'text': "Gusto's", 'cx': 68, 'base': 52, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B},
                     {'box': (161, 42, 206, 56), 'text': "Scone's", 'cx': 183, 'base': 52, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B},
                     {'box': (19, 88, 68, 101), 'text': "Tangaroa's", 'cx': 43, 'base': 98, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B},
-                    {'box': (191, 88, 235, 101), 'text': "Frost's", 'cx': 212, 'base': 98, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B}]},
+                    {'box': (191, 88, 235, 101), 'text': "Frost's", 'cx': 212, 'base': 98, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B},
+                    {'box': (112, 87, 144, 97), 'text': 'Hall', 'x': 120, 'base': 95, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B, 'ground': HALL100},
+                    {'box': (119, 46, 136, 56), 'text': 'EL', 'x': 122, 'base': 54, 'spacing': -1, 'ink': INK100, 'halo': HALO100, 'halo2': HALO100B, 'ground': LIFT100},
+                    {'box': (106, 177, 149, 187), 'text': 'Garden', 'x': 111, 'base': 185, 'ink': INK100, 'halo': HALO100, 'halo2': HALL100, 'ground': OUT100}]},
     # the keycard log, laid out as Capcom's (Collection cut03_026_eng): the heading "Keycard Log" at the left, "April 4" over
     # an underline at the right, the column heads "User ID / Time of Use / User Name" and the rows "Gavelle (with the grave accent), Verity" and
     # "Ringer, Rosie". The words are set in the same face the tool used for the names. "Time of Use" and "Gavelle (with the grave accent), Verity"
     # are wider than the fan's columns, so the column line between the time and name columns moves from x 136 to 156 and
-    # the two long words are set one pixel tighter per letter.
+    # the two long words are set one pixel tighter per letter. Each name stands on the baseline of its row's figures (64 and 84).
     210: {'ground': (255, 255, 255), 'keep': [(165, 214, 231)], 'ops': LOG_OPS,
           'edits': LOG_HEAD + [{'box': (139, 73, 246, 89), 'text': 'Ringer, Rosie', 'x': 160, 'base': 84, 'ink': (74, 74, 74), 'spacing': -1}]},
     242: {'ground': (255, 255, 255), 'keep': [(165, 214, 231)], 'ops': LOG_OPS,
-          'edits': LOG_HEAD + [{'box': (139, 53, 246, 70), 'text': 'Gav\u00e8lle, Verity', 'x': 160, 'base': 66, 'ink': (74, 74, 74), 'spacing': -1},
+          'edits': LOG_HEAD + [{'box': (139, 53, 246, 70), 'text': 'Gav\u00e8lle, Verity', 'x': 160, 'base': 64, 'ink': (74, 74, 74), 'spacing': -1},
                                {'box': (139, 73, 246, 89), 'text': 'Ringer, Rosie', 'x': 160, 'base': 84, 'ink': (74, 74, 74), 'spacing': -1}]},
 }
 
@@ -82,6 +91,20 @@ def palette_index(pal, rgb):
         if c == rgb:
             return i
     raise KeyError('colour %s not in palette' % (rgb,))
+
+
+FAN_SHA256 = {      # the fan's pictures and palettes (decoded) the boxes above were measured on
+    100: 'ea09b7b7e1c1e14c3dc4fad1750972476083853ee2848342c20baaafa63355bf',
+    101: '9ac0fa0f51c937e9c11afc73057eace532035c5d37a2dcc7d0b6dc72b5c40785',
+    210: 'bb2e9454290a2e020422de2442e115ff2de45f23afd71af4742bbe15ce2a8b29',
+    211: '13cf240dbab2e6e287caf16908f3c8d934ff9b5f26436896993260498d2fadb5',
+    242: 'd7eaa94b4cda895f73ce96ac906b38f850fcc18c39adca0a39252cb3ab48038c',
+    243: '13cf240dbab2e6e287caf16908f3c8d934ff9b5f26436896993260498d2fadb5',
+}
+
+
+class CgNamesError(ValueError):
+    pass
 
 
 def image_of(gfx, pal):
@@ -149,11 +172,13 @@ def apply_entry(gfx, pal, spec, faces, log, entry):
                 px[x, y] = idx
     for ed in spec['edits']:
         x0, y0, x1, y1 = ed['box']
+        # a box that names its own ground holds nothing but the old name and its outline: all of it goes
+        under = palette_index(pal, ed['ground']) if ed.get('ground') else ground
         for y in range(y0, y1 + 1):
             for x in range(x0, x1 + 1):
                 v = px[x, y]
-                if (v in erase) if erase else (v != ground and v not in keep):
-                    px[x, y] = ground
+                if (v in erase) if erase and not ed.get('ground') else (v != under and v not in keep):
+                    px[x, y] = under
         ink = palette_index(pal, ed['ink'])
         halo = palette_index(pal, ed['halo']) if ed.get('halo') else None
         halo2 = palette_index(pal, ed['halo2']) if ed.get('halo2') else None
@@ -173,7 +198,9 @@ def make_faces():
     return {'text': (tf, tsp), 'map': (mf['font'], mf['space'])}
 
 
-def build(src, outdir):
+def build(src, outdir, any_rom=False):
+    """-> (path of the new container, {entry: graphics}, log lines). A picture that is not the fan's stops the build, because the
+    boxes are erased without looking at what is in them; with any_rom it is left as it is and the log says so."""
     faces = make_faces()
     data = open(src, 'rb').read()
     E = table(data)
@@ -183,6 +210,12 @@ def build(src, outdir):
         gfx, palb = E[entry], E[entry + 1]
         if not (gfx[:4] == b'RGCN' and palb[:4] == b'RLCN'):
             raise ValueError('entry %s: unexpected container types' % (entry,))
+        if any(hashlib.sha256(E[k]).hexdigest() != FAN_SHA256[k] for k in (entry, entry + 1)):
+            why = "upcut_local entry %d is not the fan's picture" % entry
+            if not any_rom:
+                raise CgNamesError('%s (build.py --any-rom builds without its new names)' % why)
+            log.append('entry %d: NOT re-lettered, --any-rom given (%s)' % (entry, why))
+            continue
         pal = nclr(palb)
         repl[entry] = apply_entry(gfx, pal, spec, faces, log, entry)
         im = image_of(repl[entry], pal)

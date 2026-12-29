@@ -1,7 +1,7 @@
 # -*- coding: utf-8 -*-
-"""Typographic anomalies in the dialogue, compared against an older build.
+"""Typographic anomalies in the dialogue, compared against an older build or the fan's script.
 
-    python audits/audit_typography.py [NEW.nds] [OLD.nds]
+    python audits/audit_typography.py [NEW.nds] [OLD.nds | fan spt.bin | fan.nds]
     python audits/audit_typography.py --selftest
 
 Every other check in here measures WIDTH. None of them can see a spurious space,
@@ -13,7 +13,13 @@ full review: the text was the wrong shape, not the wrong size.
 It is COMPARATIVE on purpose. Several of these quirks exist in the fan patch and
 in every release we have made, so an absolute count means nothing; what matters is
 whether a class got WORSE than the build you are comparing to. Exit code is 1 only
-if something did.
+if something did. Without a second argument the fan's script is the baseline:
+no class of the clean build is worse than the fan's.
+
+SCOPE - what this does NOT look at:
+  * Only dialogue strings (those with a speaker), and only the classes listed in FIXTURES.
+  * A class that stays level while the faults move to other rows is not seen.
+  * Rows or boxes that changed places.
 
 --selftest feeds it eight deliberately broken strings and checks it catches each,
 the same discipline as audits/audit_fixtures.py. An instrument that reports zero is
@@ -22,15 +28,16 @@ worthless until you have watched it report something.
 import os as _os
 import sys as _sys
 
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
-import struct, json, collections
+import collections
+import json
+import struct
 
-from inject import file_id
-from spt import all_strings
-import rowfold
-from dstext import RESET, e106_clears
+from spt import all_strings                                   # noqa: E402
+import rowfold                                                # noqa: E402
+from dstext import RESET, e106_clears                         # noqa: E402
 
 CTRL = lambda v: 0xE000 <= v <= 0xF8FF
 SPEAKER = 0xE101
@@ -38,7 +45,7 @@ SPACE, PAREN_OPEN, PAREN_CLOSE = 0xFF3F, 0xFF08, 0xFF09
 # fullwidth . , ! ? ; : and the closing bracket
 TIGHT = {0xFF0E, 0xFF0C, 0xFF01, 0xFF1F, 0xFF1B, 0xFF1A, 0xFF09}
 ARGS = {int(k, 16): v for k, v in
-        json.load(open(_os.path.join(_REPO, 'dump', 'ctrl_args.json'))).items()}
+        json.load(open(_os.path.join(A.REPO, 'dump', 'ctrl_args.json'))).items()}
 
 
 def boxes(u):
@@ -73,9 +80,35 @@ def boxes(u):
     return [b for b in out if any(b)]
 
 
+# Never allowed, whatever the baseline holds: a break inside a word that a colour code splits.
+MARK_CUT = 'mark cut from its coloured word'
+QUOTE_CUT = 'quote cut from its coloured word'
+NEVER = (MARK_CUT, QUOTE_CUT)
+# . , ! ? ; : ) , both apostrophe forms, closing quote and the ellipsis
+CLOSING = TIGHT | {0x2019, 0x201D, 0x201C, 0x2025}
+
+
+def colour_cuts(u):
+    found, seen, i = set(), [0, 0], 0
+    while i < len(u):
+        v = u[i]
+        if v == 0x0A and i + 1 < len(u):
+            nxt = u[i + 1]
+            after = u[i + 2] if i + 2 < len(u) else 0
+            word = 0xFF21 <= after <= 0xFF3A or 0xFF41 <= after <= 0xFF5A
+            opens = nxt == 0x201C and word                # the same unit opens and closes
+            if seen[1] in (0xE040, 0xE042) and nxt in CLOSING and not opens:
+                found.add(MARK_CUT)
+            if seen[1] in (0xE041, 0xE043) and seen[0] == 0x201C:
+                found.add(QUOTE_CUT)
+        seen = [seen[1], v]
+        i += 1 + (ARGS.get(v, 0) if CTRL(v) else 0)
+    return found
+
+
 def anomalies(u):
     """Set of anomaly names present in one string."""
-    found = set()
+    found = colour_cuts(u)
     for box in boxes(u):
         for li, line in enumerate(box):
             if not line:
@@ -101,12 +134,10 @@ def anomalies(u):
     return found
 
 
-def scan(path):
-    rom = open(path, 'rb').read()
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    s, e = struct.unpack_from('<II', rom, fat + file_id(rom, 'jpn/spt.bin') * 8)
-    blob = rowfold.fold_spt(rom[s:e], path)
+def scan(blob):
+    """(counts, sites, dialogue strings read) of one spt.bin."""
     n = struct.unpack_from('<I', blob, 0)[0] // 8
+    read = 0
     c = collections.Counter()
     where = collections.defaultdict(list)
     for i in range(n):
@@ -116,11 +147,12 @@ def scan(path):
         for si, _a, _l, u in all_strings(blob[o:o + sz], ds=True):
             if SPEAKER not in u:
                 continue
+            read += 1
             for k in anomalies(u):
                 c[k] += 1
                 if len(where[k]) < 5:
                     where[k].append((i, si))
-    return c, where
+    return c, where, read
 
 
 def _fw(s):
@@ -136,6 +168,8 @@ FIXTURES = [
     ('line starts with punctuation',      [0xFF0C] + _fw('then')),
     ('empty brackets',                    [PAREN_OPEN, PAREN_CLOSE]),
     ('empty line between two full ones',  _fw('a') + [0x0A, 0x0A] + _fw('b')),
+    (MARK_CUT,                            [0xE041] + _fw('word') + [0xE040, 0x0A, 0xFF0E]),
+    (QUOTE_CUT,                           [0x201C, 0xE041, 0x0A] + _fw('word')),
 ]
 
 
@@ -154,25 +188,25 @@ def selftest():
     return 1 if bad else 0
 
 
-def _default(name):
-    p = _os.path.join(_REPO, 'out', name)
-    if not _os.path.exists(p):
-        raise SystemExit('no %s in out/ - pass the ROMs as arguments' % name)
-    return p
+FAN_DIALOGUE = 3700           # floor: strings with a speaker
 
 
-def main(argv):
+def main():
+    argv = _sys.argv[1:]
     if '--selftest' in argv:
         return selftest()
-    new = argv[0] if argv else _default('GK2 (Official English, DS port).nds')
-    if len(argv) > 1:
-        old = argv[1]
+    new = A.load(argv[0] if argv else None)
+    old = argv[1] if len(argv) > 1 else None
+    if old is not None and old.lower().endswith('.nds'):
+        base = rowfold.fold_spt(A.file_of(A.read(old), 'jpn/spt.bin', old), old)
     else:
-        raise SystemExit('pass the older ROM as the second argument: this check is '
-                         'comparative, and an absolute count here means nothing')
-    cn, wn = scan(new)
-    co, _wo = scan(old)
-    print('%-38s %10s %10s %9s' % ('anomaly', 'older', 'this build', 'change'))
+        base = A.fan_blob(old)
+    if base == new.blob:
+        A.cannot('the baseline is the same script as the build, so nothing is compared')
+    cn, wn, read = scan(new.blob)
+    co, _wo, read_old = scan(base)
+    A.compared('dialogue strings', min(read, read_old), FAN_DIALOGUE)
+    print('%-38s %10s %10s %9s' % ('anomaly', 'baseline', 'this build', 'change'))
     print('-' * 70)
     worse = []
     for k in sorted(set(co) | set(cn)):
@@ -180,7 +214,7 @@ def main(argv):
         d = b - a
         print('%-38s %10d %10d %+9d%s'
               % (k, a, b, d, '  WORSE' if d > 0 else ('  better' if d < 0 else '')))
-        if d > 0:
+        if d > 0 or (b and k in NEVER):
             worse.append(k)
     print()
     if not worse:
@@ -188,11 +222,10 @@ def main(argv):
         return 0
     print('REGRESSIONS:')
     for k in worse:
-        print('  %s' % k)
         for ei, si in wn[k]:
-            print('      entry %d str %d' % (ei, si))
+            print('BAD entry %d str %d: %s (the class got worse or is never allowed; one of its sites)' % (ei, si, k))
     return 1
 
 
 if __name__ == '__main__':
-    _sys.exit(main(_sys.argv[1:]))
+    A.guard(main)

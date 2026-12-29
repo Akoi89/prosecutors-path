@@ -37,6 +37,7 @@ import skipguard
 import sentence_breaks
 import e11c
 import rowsplit
+import eng_rows
 
 # Codes that end a message box (the box-count fingerprint used for alignment checks).
 BOXEND = {0xE102, 0xE104, 0xE106, 0xE185, 0xE081}
@@ -223,12 +224,90 @@ for _code, _positions in INDEX_ARGS.items():
 # DS data the Collection must not override (same class as the 1.8.6 strip-id fix),
 # not an index into this entry's own strings, so it gets its own table rather than
 # INDEX_ARGS, but the same per-string positional copy and gate.
+#
+# {E254} (entry 333, the staff roll) shows a page picture. The pages are the fan
+# patch's own, and the fan had put them in a new order, so Capcom's order over the
+# fan's pages showed Testing second and split Localization, Text Insertion and
+# Voice Actors around the epilogue scenes. The fan's order goes with the fan's pages.
+# It is the only string in the game where this copy changes an {E254}.
 DS_VALUE_ARGS = {
     0xE131: (0,),       # arity 1
+    0xE254: (0,),       # arity 4
+    # Walk, run and slide targets, the camera pan's length and the portrait's pose.
+    # The Collection's stage is wider, so its values send people to the wrong place
+    # on the DS (63/4, Episode 2: he is dragged through his own guard). Values only:
+    # these codes are left out of STAGING_CODES on purpose, because restoring whole
+    # commands there changes the length of 330/0 and 356/2 and moves saved places.
+    0xE111: (1,),
+    0xE133: (2,),
+    0xE13C: (1, 2),
+    0xE13D: (1, 2),
+    0xE13F: (2, 3),
+    0xE140: (2, 3),
+    0xE142: (0, 1, 3),
 }
 for _code, _positions in DS_VALUE_ARGS.items():
     if not all(p < ARGS[_code] for p in _positions):
         raise ValueError('DS_VALUE_ARGS entry %s: position out of range' % (_code,))
+
+# Single waits the Collection's script has too short for the DS screen:
+# entry -> (the units as converted, the units to ship), same length on purpose,
+# because a save stores its place in a string as a unit offset.
+# 356: {E108 0F}{E1B8 2 0} hides Kay 15 ticks into her run to the right, when she is
+# at about x 613 and the screen ends at 623, so she blinks out half on screen; she
+# gets where she is going after about 29 ticks. Decoded from the code, not seen in game.
+# 276: {E108 23}{E115 2D} deletes the bailiff 35 ticks into a 65 tick walk off the
+# right edge, with most of him still on screen. The DS original never deletes him.
+WAIT_FIXES = {
+    276: ((0xE108, 0x23, 0xE115, 0x2D), (0xE108, 0x41, 0xE115, 0x2D)),
+    356: ((0xE108, 0x0F, 0xE1B8, 2, 0), (0xE108, 0x28, 0xE1B8, 2, 0)),
+}
+
+# Units put back so that saves from an older release still fit. A save made with
+# "From save point" stores entry, string and unit offset, and nothing checks the
+# version. 1.11.6 took {E102}{E107 3} out of entry 4 string 4 (the empty box behind
+# the Begin Investigation banner), so everything after it moved by 3 units and saves
+# from 1.11.3 to 1.11.5 made in the first investigation got stuck: no free roam, or a
+# black top screen. The pad is the {E041} (orange) that the caption turns on anyway a
+# moment later, with a {E107 3}, so no box opens and nothing is printed by it.
+# Never use {E20D} (centre) here: the engine adds the offset once per code, so a second
+# one pushed "Gourd Lake" against the right edge (photo of a console, 2026-12-28).
+# entry -> (the units before the pad, the units after it, the pad)
+SAVE_PADS = {
+    4: ((0xE244, 0, 0xE100, 0, 0xE101, 0xFFFF, 0x3F), (0xE20D, 0xE107, 2, 0xE041),
+        (0xE041, 0xE107, 3)),
+}
+
+def _pad_for_saves(conv, entry):
+    """Apply SAVE_PADS to one entry's strings, in place. Returns the number of pads
+    put in. Like _fix_waits, anything but exactly one match stops the build."""
+    if entry not in SAVE_PADS:
+        return 0
+    before, after, pad = SAVE_PADS[entry]
+    both = before + after
+    hits = [(u, k + len(before)) for u in conv for k in _code_positions(u)
+            if tuple(u[k:k + len(both)]) == both]
+    if len(hits) != 1:
+        raise SystemExit('SAVE_PADS entry %d: %d places match, expected 1' % (entry, len(hits)))
+    for u, k in hits:
+        u[k:k] = list(pad)
+    return len(hits)
+
+def _fix_waits(conv, entry):
+    """Apply WAIT_FIXES to one entry's strings, in place. Returns the number of
+    places changed. The old units must occur exactly once at a command boundary in
+    the entry; no match (the fix would be lost unnoticed) or more than one (not
+    clear which one was meant) stops the build."""
+    if entry not in WAIT_FIXES:
+        return 0
+    old, new = WAIT_FIXES[entry]
+    hits = [(u, k) for u in conv for k in _code_positions(u)
+            if tuple(u[k:k + len(old)]) == old]
+    if len(hits) != 1:
+        raise SystemExit('WAIT_FIXES entry %d: %d places match, expected 1' % (entry, len(hits)))
+    for u, k in hits:
+        u[k:k + len(new)] = list(new)
+    return len(hits)
 
 # The camera/character position/pose family: eight commands whose ARGUMENTS are
 # DS screen coordinates or animation choices, not indices - {E13A} place
@@ -311,9 +390,8 @@ def _restore_index_args(conv, ds, code, table=INDEX_ARGS):
     Codes deliberately NOT in this table:
       * {E081} - the string-jump index is already rewritten by region_align
         (inject.py, the E081 rewrite below), which owns it.
-      * {E254} - entry 333's ten values (332..341) differ from the fan by a
-        ROTATION of the same ids (fan order 333..341, 332), not a shift; it
-        is not an index fault and is not touched here.
+      * {E254} (entry 333) - a staff roll page id, not a string index; the
+        fan's order is restored by the separate DS_VALUE_ARGS table.
       * {E100} (entry 70) - two box-position values swapped back and forth,
         speaker order, not an index.
       * {E12F} (entries 79, 234, 291) - the character-animation command;
@@ -1413,7 +1491,8 @@ def recut_run(ds, en, js):
 def check_centring_container(blob):
     """Build-time gate: raise if the final spt container holds a centred row the engine would
     draw wrongly (an {E20D} row whose offset n is in dstext.BAD_CENTRE_OFFSETS, or negative
-    because the row is wider than the line) or a static {E050 0} / {E050 10}. Scans every string of every entry, split-off continuation strings included, so
+    because the row is wider than the line), a second {E20D} in one row or a static {E050 0} /
+    {E050 10}. Scans every string of every entry, split-off continuation strings included, so
     no later step can put one back. The row widths need the ROM's real advances; without them
     the gate raises instead of passing on a partial check."""
     if dstext.WIDTH_FN is not dstext._w or not dstext._REAL:
@@ -1430,6 +1509,9 @@ def check_centring_container(blob):
             u = list(u)
             for k in dstext.static_bad_offsets(u):
                 bad.append('entry %d string %d: static {E050 %d} at unit %d' % (i, j, u[k + 1], k))
+            for k in dstext.doubled_centres(u):
+                bad.append('entry %d string %d: a second {E20D} in one row at unit %d moves the '
+                           'row twice' % (i, j, k))
             for k, px, n in dstext.centre_rows(u):
                 rows += 1
                 if dstext.unusable_offset(n):
@@ -1467,12 +1549,91 @@ def crc16(data):
             c = (c >> 1) ^ 0xA001 if c & 1 else c >> 1
     return c
 
+# Mapped entries that have no script file of their own in the Collection: the Logic
+# keywords (entry 395) are drawn as pictures and handled by the logic_* tools.
+NO_ENG_FILE = ('logicKW',)
+
 def eng_path(name, src):
     fs = ('dump/eng', 'dump/eng_trial') if src == 'main' else ('dump/eng_trial', 'dump/eng')
     for c in [name] + [name[:-len(x)] for x in ('_tridl', '_dl') if name.endswith(x)]:
         for f in fs:
             p = os.path.join(f, c + '.bin')
             if os.path.exists(p): return p
+
+# Its table has lengths that run past the file in Capcom's own copy, and nothing of it
+# reaches the ROM: its strings are handed on blank. A missing, cut or changed copy is
+# collection_check's to report.
+ODD_TABLES = ('Backup',)
+# Capcom's own copy of entry 432 (detailMsg) is Japanese, with U+55AA in it twice, so the
+# check for Japanese characters cannot be made there. (460 is ODD_TABLES' file.)
+JAPANESE_ENTRIES = (432, 460)
+
+
+def _row_text(u):
+    """The units of a string that are not commands or their arguments."""
+    k = 0
+    while k < len(u):
+        if 0xE000 <= u[k] <= 0xF8FF:
+            k += 1 + ARGS.get(u[k], 0)
+        else:
+            yield u[k]
+            k += 1
+
+
+def _row_filled(u):
+    return any(_row_text(u))
+
+
+def read_english(entry, path):
+    """The strings of one of the Collection's script files, as all_strings gives them. A file
+    that is empty, cut short, partly blank or in Japanese stops the build and is named: left
+    to itself it ends in a bare struct.error, or ships the fan's text for the rows that went
+    missing. A whole file put in another's place that fills the same strings is not told
+    apart here; collection_check's warning names it."""
+    rel = path.replace('\\', '/').split('dump/', 1)[-1]
+    def stop(why):
+        raise SystemExit('script entry %d: the Collection\'s English file %s %s. Delete the dump '
+                         'folder and extract it again.' % (entry, rel, why))
+    want, rows = eng_rows.ROWS.get(entry, (None, ''))
+    if want is None:
+        stop('has no list of the rows it must fill (tools/eng_rows.py)')
+    if rel != want:
+        stop('stands in for %s, which is missing' % want)
+    with open(path, 'rb') as f:
+        data = f.read()
+    if not data:
+        stop('is empty')
+    try:
+        head, recs = parse(data, False)
+    except (struct.error, ValueError):
+        stop('is cut short or damaged (its header cannot be read)')
+    if os.path.splitext(os.path.basename(rel))[0] in ODD_TABLES:
+        return [(j, None, 0, []) for j in range(len(recs) + 1)]
+    else:
+        starts = [head['dstart']] + [r[1] for r in recs]
+        lens = [head['lead']] + [r[2] for r in recs]
+        ends = starts[1:] + [len(data)]
+        if head['dstart'] != head['recend']:
+            stop('is damaged (its table does not fit its header)')
+        for j, (s, n, e) in enumerate(zip(starts, lens, ends)):
+            # every string of a whole file ends in a 0 (stored XORed, like the text)
+            if not (s + 2 * n <= e <= len(data)) or e - s < 2 or data[e - 2:e] != b'\xaa\x55':
+                stop('is cut short or damaged (string %d)' % j)
+    out = list(all_strings(data, False))
+    if entry not in JAPANESE_ENTRIES:
+        for j, _a, _n, u in out:
+            found = [v for v in _row_text(u) if 0x3041 <= v <= 0x30FA or 0x4E00 <= v <= 0x9FFF]
+            if found:
+                # a zeroed stretch of the file decodes to U+55AA (the XOR key)
+                if all(v == 0x55AA for v in found):
+                    stop('is damaged (part of string %d is blank)' % j)
+                stop('looks like the Japanese text (string %d)' % j)
+    mask = int(rows, 16)
+    for j in range(mask.bit_length()):
+        if mask >> j & 1 and (j >= len(out) or not _row_filled(out[j][3])):
+            stop('has no text in string %d, which a complete copy fills' % j)
+    return out
+
 
 DEFAULT_OUT = os.path.join('out', 'GK2 (Official English, DS port).nds')
 
@@ -1540,6 +1701,7 @@ def main(base=None, out=None):
     indexarg_mismatch = collections.OrderedDict((c, 0) for c in INDEX_ARGS if c != 0xE187)
     dsvalue_counts = collections.OrderedDict((c, 0) for c in DS_VALUE_ARGS)
     dsvalue_mismatch = collections.OrderedDict((c, 0) for c in DS_VALUE_ARGS)
+    wait_fixes = save_pads = 0
     seamcues = 0
     seamcue_seams = []
     staging_values = staging_resequenced = staging_skipped = 0
@@ -1607,10 +1769,16 @@ def main(base=None, out=None):
         if info['ds_chars'] < 12:
             tiny += 1; continue
         p = eng_path(info['name'], info['src'])
-        if not p:
+        if not p and info['name'] in NO_ENG_FILE:
             skipped += 1; continue
+        if not p:
+            # Every other scene in the map had its file when the map was made. Skipping it here
+            # shipped the fan's text for the whole scene without a word.
+            raise ValueError('script entry %d: the Collection\'s English file %s.bin is missing '
+                             'from the dump. Delete the dump folder and extract it again.'
+                             % (i, info['name']))
         ds = list(all_strings(fan[i], True))
-        en = list(all_strings(open(p, 'rb').read(), False))
+        en = read_english(i, p)
         # Capcom's English bundle is imperfect in two ways, and BOTH are per-RECORD,
         # not per-file: a few records are literal "DEMO TEXT" placeholders, and some
         # files were never localised and still hold Japanese. Skipping whole files
@@ -2030,6 +2198,8 @@ def main(base=None, out=None):
         staging_box_mismatches += [(i, j) for j in stage_box_js]
         staging_moved_box += n_stage_moved_box
         staging_moved_coarse += n_stage_moved_coarse
+        wait_fixes += _fix_waits(conv, i)
+        save_pads += _pad_for_saves(conv, i)
         recs = [(ds[j][1], conv[j]) for j in range(1, len(ds))]
         # A string the injector left as the fan wrote it keeps whatever the fan put in
         # its terminator slot: that slot can be the last argument of a command cut off
@@ -2111,6 +2281,10 @@ def main(base=None, out=None):
             linefix_fallback += fb
     print('dialogue lines re-broken to fit the proven budget: %d  (fallback: %d)'
           % (linefixed, linefix_fallback))
+    if linefixed != len(linefix.LINEFIX):
+        print('WARNING: %d of %d line breaks could not be moved, because the Collection or the ROM is not the version '
+              'this was made for. Those lines keep their old breaks; nothing else is affected.'
+              % (len(linefix.LINEFIX) - linefixed, len(linefix.LINEFIX)))
 
     # One row Capcom's own matcher mapped to the wrong Collection file entirely
     # - hand-ported and hash-guarded, same discipline as linefix.py above. Runs
@@ -2149,18 +2323,8 @@ def main(base=None, out=None):
     # tools/skipguard.py for the 13 guarded sites (9 slide-ins, 4 fade-ins
     # whose killer command shares the entrance's own box) and why the other
     # 20 unguarded fade-ins are left alone.
-    guarded = 0
-    guard_fallback_sites = []
-    for _ent_i in {ei for ei, _si in skipguard.SKIPGUARD}:
-        d = entries.get(_ent_i)
-        if d:
-            nd, c, fb_sites = skipguard.patch_entry(_ent_i, d)
-            if c: entries[_ent_i] = nd; guarded += c
-            guard_fallback_sites += fb_sites
-    print('animated entrances guarded against a B-skip freeze: %d  (fallback: %d%s)'
-          % (guarded, len(guard_fallback_sites),
-             ': ' + ', '.join('DS[%d] str %d' % s for s in guard_fallback_sites)
-             if guard_fallback_sites else ''))
+    guarded = skipguard.apply_all(entries)
+    print('animated entrances guarded against a B-skip freeze: %d  (fallback: 0)' % guarded)
 
     # 297 two-box messages whose port-made box break fell mid-sentence: move
     # the break to a sentence end that also fits both boxes (same words, same
@@ -2168,17 +2332,8 @@ def main(base=None, out=None):
     # skipguard, so its table is keyed to the final built strings and
     # skipguard's own hashes (three moved breaks share a string with a guarded
     # entrance) still match. See tools/sentence_breaks.py.
-    sbmoved = sb_fallback = 0
-    for _ent_i in {ei for ei, _si in sentence_breaks.SENTENCE_BREAKS}:
-        d = entries.get(_ent_i)
-        if d:
-            nd, c, fb = sentence_breaks.patch_entry(_ent_i, d)
-            if c: entries[_ent_i] = nd; sbmoved += c
-            sb_fallback += fb
-        else:
-            sb_fallback += sum(len(v['boxes']) for (ei, _si), v in
-                               sentence_breaks.SENTENCE_BREAKS.items() if ei == _ent_i)
-    print('box breaks moved to sentence ends: %d (fallback: %d)' % (sbmoved, sb_fallback))
+    sbmoved = sentence_breaks.apply_all(entries)
+    print('box breaks moved to sentence ends: %d (fallback: 0)' % sbmoved)
 
     # {E11C:n} is the field's stylus-tap switch (bit 0 of a game-state flag,
     # read only by the hotspot tap test). Capcom's script does not model it, so
@@ -2197,6 +2352,30 @@ def main(base=None, out=None):
         e11c_rem += r_
     e11c.check_totals(e11c_ins, e11c_rem)
     print('field-tap switches restored: %d inserted, %d removed' % (e11c_ins, e11c_rem))
+
+    # A line must not start with the mark that closes a coloured word, nor end on an
+    # opening quote. See dstext.keep_marks: it only trades places between a line break
+    # and the colour-coded word in front of it, so it needs no table re-keyed. Rows the
+    # build left as the fan's are not touched.
+    km_rows = 0
+    for _ent_i in sorted(entries):
+        d = entries[_ent_i]
+        if not d or d[:4] != b' TPS':
+            continue
+        h = parse(d, True)[0]
+        keep = tails(d, True)
+        fan_rows = {si: list(u) for si, _a, _ln, u in all_strings(fan[_ent_i], True)}
+        new = []
+        n_ent = 0
+        for si, a, _ln, u in all_strings(d, True):
+            nu, c = list(u), 0
+            if nu != fan_rows.get(si):
+                nu, c = dstext.keep_marks(nu)
+            new.append((a, nu)); n_ent += c
+        if n_ent:
+            entries[_ent_i] = build_ds(new[0][1], new[1:], h['term'], h['scale'], h['last'], keep)
+            km_rows += n_ent
+    print('lines kept with their punctuation: %d' % km_rows)
 
     # Centring offsets the engine cannot draw. At runtime the engine turns {E20D} into
     # {E050 n}, n = (240 - w) // 2. n = 10 is the newline unit (the row prints flush left) and
@@ -2263,6 +2442,13 @@ def main(base=None, out=None):
     print("seam cues restored to the fan's string: %d" % seamcues)
     if seamcue_seams:
         print('  ' + ', '.join('entry %d seam %d|%d' % t for t in seamcue_seams))
+    # an entry the loop above never reached would otherwise only show in the counts
+    if save_pads != len(SAVE_PADS) or wait_fixes != len(WAIT_FIXES):
+        raise SystemExit('SAVE_PADS put in %d of %d (entries %s), WAIT_FIXES %d of %d (entries %s), the build stops'
+                         % (save_pads, len(SAVE_PADS), sorted(SAVE_PADS), wait_fixes, len(WAIT_FIXES),
+                            sorted(WAIT_FIXES)))
+    print('  %d of %d save pads put in (SAVE_PADS)' % (save_pads, len(SAVE_PADS)))
+    print('  %d of %d too short waits lengthened (WAIT_FIXES)' % (wait_fixes, len(WAIT_FIXES)))
     for _code, _n in dsvalue_counts.items():
         print('DS map/list value restored from the fan, {%s}: %d  (mismatched strings: %d)'
               % (format(_code, 'X'), _n, dsvalue_mismatch[_code]))

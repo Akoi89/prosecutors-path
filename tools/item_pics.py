@@ -449,9 +449,67 @@ UPCUT_SWAPS = {
              sha='d5a5b5db0c85fae3280f7aeea271583fcdba5964f17bf09c5bb270c798766c61',
              pal_sha='9bf64872b189d0a84e94bcad05fff056be401ed631c6d95a7dd7dc63dcd41968'),
     276: dict(texture='cut04_035_eng', jp='cut04_035', old=(0, 0, 256, 192), cls='chess', paper=175, homography=(5.5, 408.0, 24.0),
+              # the letters under the board (d e f g h) are a few pixels tall and Capcom's, reduced, lose the g and the d:
+              # the fan's own row, which sits under the same columns in the same palette, is put back
+              keep_row=dict(x=(0, 74), top=(153.5, 0.087), bottom=170),
               sha='d88ff112ed2c7cf5c73ae7624de0318b0a5760b560051480a9a9ffae22fff6d9',
               pal_sha='60aad8348d3ef3c4b2c5a84b17d708efad647d3d1cabffe21664381f452bfb37'),
 }
+
+# the breaker panel of Episode 2 (upcut_local 60): the fan's plates say "COURTYARD" (cut by the screen edge), "SECURITY
+# CAMERA" and "HIGH VOLTAGE ELECTRICITY" where Capcom's picture says "YARD", "CAMERAS" and "HIGH VOLTAGE". They are
+# lettered again with the fan's own plate letters (see paint_breaker), so no texture is needed
+UPCUT_PLATES = {
+    60: dict(cls='breaker', sha='3ad30ec2c548f6d66940e760ca6610c0fe7cccd427871a0712395df3975829e0',
+             pal_sha='10abc1a1391cdf8078d24ec19810ea4629aad5b926bf67ffce4a3396d5c9d4b0'),
+}
+# per plate: `wipe` (x0, x1, y0, y1, inclusive) is the old lettering's rect, `clean` rows of bare plate it is filled from,
+# `glyphs` (source x0, x1, y0, destination x, y) rows of the fan's picture that are copied onto it, five rows each
+BREAKER = (
+    # HIGH VOLTAGE: the first line, moved to the middle of the plate
+    dict(wipe=(151, 198, 3, 13), clean=(2, 8, 14), glyphs=((151, 198, 3, 151, 6),)),
+    # YARD: Y, A of COURTYAR, its R, and a D that is its O with the R's stem for a left side
+    dict(wipe=(222, 255, 6, 10), clean=(4, 5, 11, 12),
+         glyphs=((245, 247, 6, 233, 6), (249, 251, 6, 237, 6), (237, 240, 6, 241, 6), (227, 230, 6, 246, 6),
+                 (237, 237, 6, 246, 6))),
+    # CAMERAS: CAMERA and the S of SECURITY
+    dict(wipe=(16, 57, 115, 125), clean=(114, 120, 126), glyphs=((23, 50, 121, 20, 118), (19, 22, 115, 48, 118))),
+)
+BREAKER_PAPER = 225                               # luminance above this is bare plate, at or under it lettering
+
+
+def paint_breaker(grid, pal):
+    """-> the breaker panel with Capcom's words on its three top and left plates."""
+    lum = np.asarray(pal, np.float64)[grid] @ np.array((0.299, 0.587, 0.114))
+    new = grid.copy()
+    for p in BREAKER:
+        x0, x1, y0, y1 = p['wipe']
+        rows = p['clean']
+        for y in range(y0, y1 + 1):
+            for x in range(x0, x1 + 1):
+                # bare plate from the clean rows, a column to either side now and then, so the dither carries on
+                r = rows[(y * 7 + x * 3) % len(rows)]
+                sx = min(max(x + (x * 5 + y * 3) % 3 - 1, x0), x1)
+                tries = [(r, sx), (r, x)] + [(q, x) for q in rows] + [(q, x - k) for k in (1, 2, 3) for q in rows]
+                ry, rx = next((q, c) for q, c in tries if lum[q, c] > BREAKER_PAPER)
+                new[y, x] = grid[ry, rx]
+        for sx0, sx1, sy, dx, dy in p['glyphs']:
+            for j in range(5):
+                for i in range(sx1 - sx0 + 1):
+                    if lum[sy + j, sx0 + i] <= BREAKER_PAPER:
+                        new[dy + j, dx + i] = grid[sy + j, sx0 + i]
+    return new
+
+
+def keep_fan_row(new, fan_grid, row):
+    """The band of `row` under the sloping line top = a + b * x goes back to the fan's own pixels."""
+    out = new.copy()
+    a, b = row['top']
+    for x in range(row['x'][0], row['x'][1]):
+        y0 = int(np.ceil(a + b * x))
+        out[y0:row['bottom'], x] = fan_grid[y0:row['bottom'], x]
+    return out
+
 
 # upcut_local pictures where Capcom kept the scene and changed only the lettering (the DS picture is the middle 1440 x 1080
 # of Capcom's 1920 x 1080 texture, scaled by 5.625): the pixels the English texture changes from its Japanese twin, inside
@@ -887,7 +945,7 @@ SIBLING_PICS = {
 
 def changed_entries(classes=None):
     """({upcut_local entry}, {(container, icon entry): palette entry}) for the given classes (all if None)."""
-    up = {e for e, s in list(UPCUT_PICS.items()) + list(UPCUT_SWAPS.items()) if classes is None or s['cls'] in classes}
+    up = {e for e, s in list(UPCUT_PICS.items()) + list(UPCUT_SWAPS.items()) + list(UPCUT_PLATES.items()) if classes is None or s['cls'] in classes}
     ic = {k: s['pal'] for k, s in ICON_PICS.items() if classes is None or s['cls'] in classes}
     return up, ic
 
@@ -949,7 +1007,7 @@ def patch_upcut(upcut_bytes, fan_upcut_bytes, cov, classes, dumpdir):
     repl, changed_px = {}, {}
     reg = None
     skipped = skipped_newspapers()
-    for e, spec in sorted(list(UPCUT_PICS.items()) + list(UPCUT_SWAPS.items()) + list(UPCUT_LOCALS.items()) + list(BUBBLES.items()) + list(BANNERS.items()) + list(NEWSPAPERS.items())):
+    for e, spec in sorted(list(UPCUT_PICS.items()) + list(UPCUT_SWAPS.items()) + list(UPCUT_LOCALS.items()) + list(BUBBLES.items()) + list(BANNERS.items()) + list(NEWSPAPERS.items()) + list(UPCUT_PLATES.items())):
         if spec['cls'] not in classes or e in skipped:
             continue
         gfx, palb = _content(idl, e), _content(idl, e + 1)
@@ -976,10 +1034,15 @@ def patch_upcut(upcut_bytes, fan_upcut_bytes, cov, classes, dumpdir):
         elif e in BUBBLES:
             new, _ink = paint_bubble(grid, pal, spec)
             changed = {(int(x), int(y)) for y, x in zip(*np.nonzero(new != grid))}
+        elif e in UPCUT_PLATES:
+            new = paint_breaker(grid, pal)
+            changed = {(int(x), int(y)) for y, x in zip(*np.nonzero(new != grid))}
         elif e in UPCUT_SWAPS:
             if reg is None:
                 reg = load_reg()
             new = swap_whole(grid, pal, load_texture(dumpdir, spec['texture']), reg[str(e)]['reg'], spec.get('paper'))
+            if spec.get('keep_row'):
+                new = keep_fan_row(new, grid, spec['keep_row'])
             ox0, oy0, ox1, oy1 = spec['old']
             diff = new != grid
             ys, xs = np.where(diff)
@@ -1104,4 +1167,4 @@ def apply_to_rom(rom, dumpdir, log=None, any_rom=False, classes=None):
     return rom, True
 
 
-CLASSES = ('weights', 'bigg', 'keycard', 'notebook', 'tvsign', 'cookbook', 'berry', 'chess', 'news', 'newspaper', 'newsicon')
+CLASSES = ('weights', 'bigg', 'keycard', 'notebook', 'tvsign', 'cookbook', 'berry', 'chess', 'news', 'newspaper', 'newsicon', 'breaker')

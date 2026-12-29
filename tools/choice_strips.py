@@ -191,7 +191,7 @@ def _refs(fontfile, px, bold):
     key = (fontfile, px, bold)
     if key in _REFS:
         return _REFS[key]
-    f = ImageFont.truetype(fontfile, px)
+    f = ImageFont.truetype(fontfile, px, layout_engine=ImageFont.Layout.BASIC)
     box = {}
     for ch in 'xHhp':
         b = _ink(_run(f, ch, px, bold))
@@ -223,7 +223,7 @@ def text_image(text, px, fontfile):
     font gave it. Glyph pens come from the cumulative advance of the whole
     string, which is what preserves kerning."""
     bold = px < BOLD_BELOW
-    f = ImageFont.truetype(fontfile, px)
+    f = ImageFont.truetype(fontfile, px, layout_engine=ImageFont.Layout.BASIC)
     tops, base, desc = _refs(fontfile, px, bold)
     W = int(f.getlength(text)) + 2 * PEN + 6
     H = px + 16
@@ -382,12 +382,13 @@ def preview(idlocal_bytes, loc_en, outdir, fontfile=FONT, per=14):
     return stats, n
 
 
-def rebuild(idlocal_bytes, repl, lz=()):
+def rebuild(idlocal_bytes, repl, lz=(), pack=None):
     """New idlocal container with `repl` entries replaced (stored as
     literal-only LZ11, as plates.py does); every other entry keeps its bytes.
     Entries named in `lz` are stored as a real LZ11 stream (lz11.compress)
     instead: only the Mind Chess banner, whose literal-only form would need a
-    45 KB temporary buffer on top of its 40 KB destination."""
+    45 KB temporary buffer on top of its 40 KB destination. `pack` gives another LZ11 compressor for an entry of
+    `lz` ({entry: function})."""
     idl = Idlocal(idlocal_bytes)
     n, ents = idl.n, idl.ents
     order = sorted(range(n), key=lambda i: ents[i][0])
@@ -404,7 +405,7 @@ def rebuild(idlocal_bytes, repl, lz=()):
         if i in repl:
             raw = repl[i]
             if i in lz:
-                stored = compress(raw)
+                stored = (pack or {}).get(i, compress)(raw)
             else:
                 out = bytearray(b'\x11' + len(raw).to_bytes(3, 'little'))
                 for p in range(0, len(raw), 8):

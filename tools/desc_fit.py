@@ -10,8 +10,9 @@ desc_condensed.json: {"432:12": "condensed english", ...}. A value of "" means
 "leave this row on the fan text" (documented decision).
 """
 import sys, os, io, json, hashlib, difflib
-PORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import work   # noqa: E402
+PORT = work()
 os.chdir(PORT)
 import dstext, condense
 from loc_patch import _to_units, _ds_plain, CTRL

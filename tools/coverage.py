@@ -217,7 +217,7 @@ def main(argv=None):
             # counted as official either - counted separately below instead.
             is_rewrite = (i, fa) in _rewrite.REWRITE and tuple(bu) == tuple(_rewrite.REWRITE[(i, fa)]['units'])
             is_fan = (list(fu) == list(bu) or tuple(bu) == hu
-                      or (i, fa) in _linefix.LINEFIX or is_rewrite)
+                      or 'edits' in _linefix.LINEFIX.get((i, fa), ()) or is_rewrite)
             if is_rewrite:
                 rewrite_rows += 1
                 rewrite_units += n

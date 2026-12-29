@@ -62,15 +62,8 @@ SCOPE - what this does NOT look at:
     (coarse in-box property) only runs where check 2 ALSO passed for that
     string; a string that fails an earlier check is not double-counted into
     a later one's numbers.
-  * An entry present in only one ROM, or whose string COUNT differs between
-    the two, is skipped entirely for that entry, counted separately as
-    "entries skipped" rather than silently passed over - on the build this
-    audit was written against, that count is 0 (every entry in the built ROM
-    has a same-count counterpart in the fan spt.bin); this is NOT the same
-    skip audit_indexargs.py performs (that audit skips per CODE per STRING
-    when one code's own count disagrees, not per entry).
-  * An entry whose strings fail to parse (spt.all_strings raises) is skipped
-    entirely - also counted and printed; also 0 today.
+  * A missing entry, a parse failure or a different string count stops the run (exit 1,
+    the entry named).
   * This only compares the built ROM against the fan positionally; it does
     not independently verify the fan's own coordinates or box layout are
     correct for the DS engine (the fan ships with the DS engine already, so
@@ -79,60 +72,11 @@ SCOPE - what this does NOT look at:
 import os as _os
 import sys as _sys
 
-# Portable paths: the audits live in <repo>/audits and the toolchain in
-# <repo>/tools, so everything is found relative to this file rather than to any
-# one machine. The ROM is yours and is located the same way build.py does it.
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-_sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A                                          # noqa: E402
 
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the '
-                     'first argument' % _os.path.join(_REPO, 'out'))
-
-
-# The fan spt.bin is the ground truth (see the method above) and ships in
-# dump/ - the same file tools/inject.py itself opens - so no raw fan ROM has
-# to be found or hashed just to run this audit.
-def _default_fan_spt():
-    p = _os.path.join(_REPO, 'dump', 'ds_fan', 'jpn', 'spt.bin')
-    if not _os.path.exists(p):
-        raise SystemExit('no fan spt.bin at %s - run a build (or --skip-extract) once '
-                         'first, or pass one as the second argument' % p)
-    return p
-
-
-import struct
-
-import spt
-import rowfold
-from dstext import ARGS
-from inject import file_id, STAGING_CODES
-
-# Optional overrides, so a deliberately broken fixture can be audited without
-# touching out/ or dump/. See audits/audit_fixtures.py.
-OURS_ROM = _sys.argv[1] if len(_sys.argv) > 1 else _default_built()
-FAN_SPT_PATH = _sys.argv[2] if len(_sys.argv) > 2 else _default_fan_spt()
-
-
-def rs(rom, path):
-    fat = struct.unpack_from('<I', rom, 0x48)[0]
-    fid = file_id(rom, path)
-    a, b = struct.unpack_from('<II', rom, fat + fid * 8)
-    return rom[a:b]
-
-
-def entry(c, i):
-    o, s = struct.unpack_from('<II', c, i * 8)
-    return c[o:o + s] if s else b''
-
+from dstext import ARGS                                       # noqa: E402
+from inject import STAGING_CODES                              # noqa: E402
 
 # Box-end codes for the box-index count (check 2) - the same set
 # tools/inject.py's _STAGING_BOXEND names, kept independent here rather than
@@ -195,94 +139,55 @@ def box_spans(u):
     return [(s, starts[k + 1] if k + 1 < len(starts) else len(u)) for k, s in enumerate(starts)]
 
 
-ROM = open(OURS_ROM, 'rb').read()
-SPT = rowfold.fold_spt(rs(ROM, 'jpn/spt.bin'), OURS_ROM)
-FAN_SPT = open(FAN_SPT_PATH, 'rb').read()
+FAN_STAGED = 840              # floor: fan strings that carry a staging command
 
-n = struct.unpack_from('<I', SPT, 0)[0] // 8
-compared = differ = 0
-box_compared = box_differ = 0
-coarse_compared = coarse_differ = 0
-parse_failures = 0
-mismatched_entries = 0
-hits = []
-box_hits = []
-coarse_hits = []
 
-for i in range(n):
-    e = entry(SPT, i)
-    if e[:4] != b' TPS':
-        continue
-    fe = entry(FAN_SPT, i)
-    if fe[:4] != b' TPS':
-        continue
-    try:
-        strs = [u for _, _, _, u in spt.all_strings(e, True)]
-        fan_strs = [u for _, _, _, u in spt.all_strings(fe, True)]
-    except Exception:
-        parse_failures += 1
-        continue
-    if len(strs) != len(fan_strs):
-        mismatched_entries += 1
-        continue
-    for j, (u, fu) in enumerate(zip(strs, fan_strs)):
-        occ_o, box_o = staging_seq(u)
-        occ_f, box_f = staging_seq(fu)
-        seq_o = [(c, args) for c, args, _, _ in occ_o]
-        seq_f = [(c, args) for c, args, _, _ in occ_f]
-        if not seq_o and not seq_f:
-            continue
-        compared += 1
-        if seq_o != seq_f:
-            differ += 1
-            hits.append((i, j))
-            continue
-        if box_o != box_f:
-            continue
-        box_compared += 1
-        if any(bo != bf for (_, _, bf, _), (_, _, bo, _) in zip(occ_f, occ_o)):
-            box_differ += 1
-            box_hits.append((i, j))
-            continue
+def main():
+    s = A.load(_sys.argv[1] if len(_sys.argv) > 1 else None, _sys.argv[2] if len(_sys.argv) > 2 else None)
+    compared = box_compared = coarse_compared = 0
+    hits, box_hits, coarse_hits = [], [], []
+    for i in sorted(s.ours):
+        for j, (u, fu) in enumerate(zip(s.ours[i], s.fan[i])):
+            occ_o, box_o = staging_seq(u)
+            occ_f, box_f = staging_seq(fu)
+            seq_o = [(c, args) for c, args, _, _ in occ_o]
+            seq_f = [(c, args) for c, args, _, _ in occ_f]
+            if not seq_o and not seq_f:
+                continue
+            compared += 1
+            if seq_o != seq_f:
+                hits.append((i, j))
+                continue
+            if box_o != box_f:
+                continue
+            box_compared += 1
+            if any(bo != bf for (_, _, bf, _), (_, _, bo, _) in zip(occ_f, occ_o)):
+                box_hits.append((i, j))
+                continue
+            # Check 3: the COARSE in-box property per occurrence -
+            # some visible text before it in its own box, or none.
+            fspans, ospans = box_spans(fu), box_spans(u)
+            bad_string = False
+            for t in range(len(occ_f)):
+                b = occ_f[t][2]
+                flo, _ = fspans[b]
+                olo, _ = ospans[b]
+                coarse_compared += 1
+                if has_text(fu, flo, occ_f[t][3]) != has_text(u, olo, occ_o[t][3]):
+                    bad_string = True
+            if bad_string:
+                coarse_hits.append((i, j))
+    A.compared('strings with a staging command', compared, FAN_STAGED)
+    print('strings with box placement compared (subsequence and box-end count both match): %d'
+          % box_compared)
+    print('occurrences with a coarse in-box property compared: %d' % coarse_compared)
+    for hit, what in ((hits, 'staging sequence differs from the fan\'s'),
+                      (box_hits, 'staging command in another box than the fan\'s'),
+                      (coarse_hits, 'staging command moved across its box\'s text')):
+        for i, j in hit:
+            print('BAD entry %d str %d: %s' % (i, j, what))
+    print('problems: %d' % (len(hits) + len(box_hits) + len(coarse_hits)))
+    return 1 if hits or box_hits or coarse_hits else 0
 
-        # Check 3: the COARSE in-box property per occurrence -
-        # some visible text before it in its own box, or none.
-        fspans, ospans = box_spans(fu), box_spans(u)
-        bad_string = False
-        for t in range(len(occ_f)):
-            b = occ_f[t][2]
-            flo, _ = fspans[b]
-            olo, _ = ospans[b]
-            coarse_compared += 1
-            if has_text(fu, flo, occ_f[t][3]) != has_text(u, olo, occ_o[t][3]):
-                bad_string = True
-        if bad_string:
-            coarse_differ += 1
-            coarse_hits.append((i, j))
 
-print('strings with a staging-code subsequence compared: %d' % compared)
-print('entries skipped (string count mismatch): %d' % mismatched_entries)
-print('entries that failed to parse (skipped): %d' % parse_failures)
-print('BAD - strings whose staging (camera/character position/pose) sequence differs from the fan: %d'
-      % differ)
-for i, j in hits[:20]:
-    print('  entry %d str %d' % (i, j))
-if len(hits) > 20:
-    print('... and %d more' % (len(hits) - 20))
-print('strings with box placement compared (subsequence and box-end count both match): %d'
-      % box_compared)
-print('BAD - strings whose staging box placement differs from the fan: %d' % box_differ)
-for i, j in box_hits[:20]:
-    print('  entry %d str %d' % (i, j))
-if len(box_hits) > 20:
-    print('... and %d more' % (len(box_hits) - 20))
-print('staging occurrences with a coarse in-box property compared (box placement also matched): %d'
-      % coarse_compared)
-print('BAD - strings whose coarse in-box property (before/after text) differs from the fan: %d'
-      % coarse_differ)
-for i, j in coarse_hits[:20]:
-    print('  entry %d str %d' % (i, j))
-if len(coarse_hits) > 20:
-    print('... and %d more' % (len(coarse_hits) - 20))
-if hits or box_hits or coarse_hits:
-    _sys.exit(1)
+A.guard(main)

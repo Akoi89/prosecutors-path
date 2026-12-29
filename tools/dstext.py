@@ -195,8 +195,8 @@ def centre_rows(units):
     """[(index of the {E20D}, pixel width of its row, engine offset n)] for a finished unit
     list. A row is the units after the {E20D} up to the next 0x0A, {E102}, {E104} or the end;
     codes are skipped with their ARGS arity and every other unit costs W(). A second {E20D}
-    inside an open row is just a code. Uses whatever width model is installed, so the caller
-    must be on the dialogue face with real advances (see fix_centre_offsets)."""
+    inside an open row is not measured here, see doubled_centres(). Uses whatever width
+    model is installed, so the caller must be on the dialogue face with real advances (see fix_centre_offsets)."""
     rows = []
     start, px, k, n = None, 0, 0, len(units)
 
@@ -223,6 +223,22 @@ def centre_rows(units):
     return rows
 
 
+def doubled_centres(units):
+    """Indexes of every {E20D} that comes after another one in the same row. The engine turns
+    each into its own {E050 n}, so the row is moved twice and ends at the right edge."""
+    out, seen, k, n = [], False, 0, len(units)
+    while k < n:
+        v = units[k]
+        if v == 0x0A or v in ROW_END_CODES:
+            seen = False
+        elif v == LAYOUT_ROW:
+            if seen:
+                out.append(k)
+            seen = True
+        k += 1 + (ARGS.get(v, DEFAULT_ARGS) if CTRL(v) else 0)
+    return out
+
+
 def unusable_offset(n):
     """True for an engine offset that cannot be drawn: one of BAD_CENTRE_OFFSETS, or negative
     (the row is wider than the line)."""
@@ -241,6 +257,95 @@ def static_bad_offsets(units):
         else:
             k += 1
     return out
+
+
+def _closes(u, k, marks):
+    """True if u[k] closes the word before it. A quote unit also opens words, so it counts
+    only with no letter after it, the apostrophe also as a possessive 's."""
+    def letter(j):
+        v = u[j] if j < len(u) else 0
+        return 0xFF21 <= v <= 0xFF3A or 0xFF41 <= v <= 0xFF5A
+    if u[k] not in marks:
+        return False
+    if u[k] not in (APOS, DQ_CLOSE, 0x2019, 0x201D):
+        return True
+    return not letter(k + 1) or (u[k] == APOS and u[k + 1] == 0xFF53 and not letter(k + 2))
+
+
+def _refit(u, start):
+    """The line opened at u[start] has just gained a word. If it is now wider than the line
+    and is the last of a box with a row to spare, one more space in it becomes a break (in
+    place). False if it cannot be made to fit that way."""
+    def ends_box(k):
+        v = u[k]
+        return v in RESET and (v != 0xE106 or e106_clears(u, k + 1 + ARGS.get(v, DEFAULT_ARGS)))
+    k, px, spaces = start, 0, []
+    while k < len(u) and u[k] != 0x0A and not (CTRL(u[k]) and ends_box(k)):
+        v = u[k]
+        if CTRL(v):
+            k += 1 + ARGS.get(v, DEFAULT_ARGS)
+            continue
+        if v == SPACE:
+            spaces.append((k, px))
+        if v:
+            px += W(chr(v))
+        k += 1
+    if px <= LINE_PX:
+        return True
+    if k < len(u) and u[k] == 0x0A:
+        return False
+    rows, j = 1, 0
+    while j < k:                        # rows of this box so far
+        v = u[j]
+        if CTRL(v):
+            if ends_box(j):
+                rows = 1
+            j += 1 + ARGS.get(v, DEFAULT_ARGS)
+            continue
+        rows += v == 0x0A
+        j += 1
+    fits = [s for s, at in spaces if at <= LINE_PX and px - at - W(chr(SPACE)) <= LINE_PX]
+    if rows >= BOX_LINES or not fits:
+        return False
+    # leave two words on the new row where there is a choice
+    u[fits[-2] if len(fits) > 1 and fits[-1] == spaces[-1][0] else fits[-1]] = 0x0A
+    return True
+
+
+def keep_marks(units):
+    """Post-pass over a finished dialogue row. The tokenizer splits a word at a colour
+    code, so the wrapper can end a line between a coloured word and the mark that closes
+    it ("security{E040}|."), or between an opening quote and its coloured word. The break
+    moves to the space in front of that word; the space stays, unseen, at the end of the
+    line above. No unit is added or dropped and no control code but a colour code changes
+    place, so saved positions still point where they did. Returns (units, rows moved)."""
+    u = list(units)
+    marks = {ord(c) for c in u'\uff0e\uff0c\uff01\uff1f\uff1b\uff1a\uff09\u2019\u201d\u2025'}
+    marks |= {APOS, DQ_CLOSE, ELLIPSIS_UNIT}
+    colour = STYLE_ON + STYLE_CLOSERS
+    moved = i = 0
+    space = prev = before = None      # last space of the line; the two units before i
+    while i < len(u):
+        v = u[i]
+        if v == 0x0A and space is not None and i + 1 < len(u) and (
+                (prev in STYLE_CLOSERS and _closes(u, i + 1, marks)) or
+                (prev in STYLE_ON and before == DQ_OPEN)):
+            old = list(u)
+            u[space + 1:i + 1] = [0x0A] + u[space + 1:i]
+            if _refit(u, space + 2):
+                moved += 1
+            else:
+                u = old
+            space = prev = before = None
+            i += 1
+            continue
+        if v == SPACE:
+            space = i
+        elif v == 0x0A or (CTRL(v) and v not in colour):
+            space = None
+        before, prev = prev, v
+        i += 1 + (ARGS.get(v, DEFAULT_ARGS) if CTRL(v) else 0)
+    return u, moved
 
 
 def fix_centre_offsets(units):

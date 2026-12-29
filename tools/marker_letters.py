@@ -218,6 +218,11 @@ def capcom_circles(atlas):
     return sorted(out, key=lambda c: (c['y'] // 40, c['x']))
 
 
+# circles capcom_circles() cannot find, entry -> boxes in atlas pixels: the T of entry 10 (cutobj02_003) touches a
+# yellow arc, so its blob is not round
+EXTRA_CIRCLES = {10: [dict(x=450, y=0, w=113, h=112)]}
+
+
 def capcom_coverage(atlas, c, dark=False):
     """Letter coverage 0..1 inside the circle (rim excluded): a white letter on the circle's colour, or with
     dark=True a dark letter on a light circle (the yellow markers)."""
@@ -720,10 +725,11 @@ def has_block(white):
     return int((white[:-1, :-1] & white[1:, :-1] & white[:-1, 1:] & white[1:, 1:]).sum()) >= 4
 
 
-def analyse(E, pal, atlas):
+def analyse(E, pal, atlas, extra=()):
     """-> list of marker dicts for one entry (nothing is written)."""
     res = []
-    for i, c in enumerate(capcom_circles(atlas)):
+    circles = sorted(capcom_circles(atlas) + list(extra), key=lambda c: (c['y'] // 40, c['x']))
+    for i, c in enumerate(circles):
         x0, y0 = int(round(c['x'] / SC)), int(round(c['y'] / SC))
         bw, bh = int(round(c['w'] / SC)), int(round(c['h'] / SC))
         box = (x0, x0 + bw - 1, y0, y0 + bh - 1)         # DS circle on the sheet
@@ -992,7 +998,7 @@ def analyse_all(co_bytes, dumpdir):
         E = Entry(blobs[e], parts)
         _, pal = gv.palette_of(blobs, e, 'after')
         ents[e] = E
-        per[e] = analyse(E, pal, atlas)
+        per[e] = analyse(E, pal, atlas, EXTRA_CIRCLES.get(e, ()))
     lib = fan_letters(per)
     base = baselines(lib)
     for e in sorted(ents):
@@ -1022,7 +1028,7 @@ def patch_cutobj(co_bytes, dumpdir, log=None):
 
 # The markers whose letter this module replaces, entry -> marker numbers (reading order of Capcom's circles on the sheet).
 # A different base ROM would give a different list: the build stops instead of drawing something else.
-EXPECTED = {2: [0, 1], 4: [1, 2], 6: [0, 2, 3], 8: [1], 10: [0, 1], 16: [0, 1, 2, 3, 4], 20: [0, 1], 22: [0, 1],
+EXPECTED = {2: [0, 1], 4: [1, 2], 6: [0, 2, 3], 8: [1], 10: [0, 1, 2], 16: [0, 1, 2, 3, 4], 20: [0, 1], 22: [0, 1],
             24: [0, 1, 2, 3, 4, 5, 6], 26: [0, 1]}
 
 

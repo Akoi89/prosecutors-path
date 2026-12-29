@@ -99,8 +99,8 @@ l. marker letters. jpn/cutobj_local.bin entries MARKER_CUTOBJ (tools/marker_lett
    fan's bytes.
 m. item pictures. jpn/upcut_local.bin entries ITEM_UPCUT and ITEM_UPCUT_BIG (tools/item_pics.py, tools/cg_names.py)
    keep the fan's table field (and stay under the UPCUT_FIXED_CAP picture buffer), are real LZ11 streams that
-   declare and decode to that size, are stored in no more bytes than the fan's entry (ITEM_UPCUT_BIG, the keycard log
-   pictures 210 and 242, are exempt from that one rule), keep the fan's palette entry and differ from the fan's
+   declare and decode to that size, are stored in no more bytes than the fan's entry (ITEM_UPCUT_BIG, the contest
+   venue's plan 100 and the keycard log pictures 210 and 242, are exempt from that one rule), keep the fan's palette entry and differ from the fan's
    picture only inside the tile data; com/logic_keyword.bin entries LOGIC_ICON_ENTRIES as in j.
 n. menu button. jpn/idlocal.bin entry 357 (tools/menu_button.py) keeps the fan's table field, is a real LZ11 stream
    stored in no more bytes than the fan's and differs from it only in its tile data; 356 and 358 are the fan's bytes.
@@ -139,17 +139,39 @@ s. background signs. The pictures tools/props.py redraws (SIGN_ENTRIES: com/mapb
    tools/cg_art.py first, so there only the sign entries are compared: table field the fan's, slot of
    the fan's size, the stream decoding inside it, and only pixel data changed.
 t. location-card boxes. A box opened by {E101}<FFFF> (the location and date cards) must not be closed straight away by
-   {E102}: that is an empty box which waits for A, and the Begin Investigation banner on the top screen freezes behind it
+   {E102}, nor hold only blanks, line breaks, {E106} or {E104} before one (a box closed by {E104} is refused only when
+   nothing at all follows in the row: {E104} advances by itself, and the fan has such a card, entry 64 row 1): that is an empty box which waits for A, and the Begin Investigation banner on the top screen freezes behind it
    (issue 6, 1.11.5, spt entry 4 string 4). The fan and the retail Japanese script close none that way (0 of 1,515 and 0 of
    1,561), so the count in jpn/spt.bin must be 0 (tools/dstext.py _card_box_open_after_text keeps convert() from adding one).
+u. script file against the fan's. Every slot that is not a script, and the exempt entry 342, is the fan's bytes; no two
+   slots share or overlap their bytes; a slot is empty only where the fan's is; no row runs outside its entry unless the
+   fan's same row does.
+v. description rows (banks 395 and 432): at most 4 lines a row (the field), each at most 63 plain units (the 0x80-byte
+   buffer pattern of the exam text, taken per line: the fan's own rows run to 115 units). The longest today are 32 and 33.
+w. cutdata, every slot: 20 + 44 * records bytes; every slot but 47 decodes to the fan's; no two slots share an offset.
+x. sweep of the picture containers (SWEEP): the fan's table size fields (idlocal 25 pinned), every changed entry decodes
+   in full (lz11.decompress returns a short result for a cut stream without raising), the graphic headers are the fan's
+   (idlocal 25: pinned), and, outside upcut_local, no entry holds a new run of zeros over 35% of its size. Every file the
+   port does not rewrite is the fan's byte for byte. An entry no step redraws (REDRAWN) is the fan's. A redrawn
+   picture is not blank (MOST_ONE_VALUE, FLAT_PARTS) and a redrawn palette does not turn its picture black (BLACK_MORE).
+y. (run_final only, on the finished ROM) kenji2_sound.sdat: the fan's SYMB and INFO blocks, exactly the SOUND_CHANGED
+   files changed and all of them sample archives, their sizes, sample lengths, loop flags and rates, no sample mostly
+   one value; the banner's CRC, icon and titles; arm9, arm7 and the overlays the fan's.
+z. idlocal 25, "Commence": no letter fill on the column where its two halves meet (see check_commence).
+NOT checked, because nothing independent says what they should be: the pixels of the pictures the build draws and the
+sound of the samples. A wrong picture that is not blank, or wrong audio that is not silent, passes.
 """
+import collections
+import hashlib
+import itertools
 import os
+import re
 import struct
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import lz11
-from spt import all_strings
+from spt import all_strings, parse
 from rowsplit import ARITY
 
 SPT_LIMIT = 0x2000
@@ -177,8 +199,8 @@ BIGG_CUTOBJ = 26
 MARKER_CUTOBJ = (2, 4, 6, 8, 10, 16, 20, 22, 24, 26)      # entries whose marker letters marker_letters.py redraws
 PATCH_CUTOBJ = 18                                      # the city map's highlight patches (tools/city_patches.py)
 # map pieces and floor plans re-lettered in Capcom's wording (tools/plan_labels.py, check p)
-PLAN_IDLOCAL = (282, 285, 291, 294, 297, 300, 303, 306, 309, 312, 315, 318, 321, 324, 327, 349)      # 309 is only redrawn with plan_labels.LARGER
-PLAN_UPCUT = (36, 40, 48, 52, 78, 80, 82, 102, 114, 116)   # the plan pictures of jpn/upcut_local.bin (RGCN entries; the palette is entry + 1)
+PLAN_IDLOCAL = (282, 285, 288, 291, 294, 297, 300, 303, 306, 309, 312, 315, 318, 321, 324, 327, 328, 337, 340, 343, 346, 349, 352)      # 309 is only redrawn with plan_labels.LARGER
+PLAN_UPCUT = (36, 40, 48, 52, 78, 80, 82, 102, 114, 116, 238)   # the plan pictures of jpn/upcut_local.bin (RGCN entries; the palette is entry + 1)
 PLAN_LARGER = (282, 285, 303, 309)      # idlocal entries allowed up to the literal-only form of their decoded size (plan_labels.LARGER)
 PLAN_CUTOBJ = (12,)      # jpn/cutobj_local.bin entries plan_labels re-letters (the Autumn cloud of the Zodiac Hall plan): tile data only, stored <= fan
 PLAN_UP_LARGER = (36, 48, 78)      # the same for jpn/upcut_local.bin (plan_labels.UP_LARGER; fixed 0x2F000 block, decoded size only)
@@ -192,7 +214,7 @@ NURSE_ENTRIES = {
 SIGN_ENTRIES = {
     'com/mapbg.bin': {10: 11, 20: 21, 22: 23, 30: 31, 54: 55, 56: 57, 60: 61},
     'com/logicbg.bin': {14: 15, 34: 35},
-    'com/upcut.bin': {128: 129, 388: 389, 392: 393, 400: 401, 406: 407, 408: 409},
+    'com/upcut.bin': {128: 129, 318: 319, 388: 389, 392: 393, 400: 401, 406: 407, 408: 409},
     'jpn/upcut_local.bin': {42: 43, 206: 207, 234: 235},
 }
 # containers the port rebuilds before the signs step (tools/cg_art.py rewrites jpn/upcut_local.bin): only
@@ -210,10 +232,10 @@ ICON_ENTRIES = {281: 280, 327: 326, 137: 136, 485: 484, 403: 402, 405: 404, 451:
 IDCOM_GROW = {483: 2320, 519: 2320, 563: 2320}
 LOGIC_ICON_ENTRIES = {82: 83, 92: 93, 192: 193}      # com/logic_keyword.bin icon entry -> its palette entry (tools/item_pics.py)
 MENU_TILES, MENU_OTHERS = 357, (356, 358)      # jpn/idlocal.bin: the partner card's tiles, and its cells and palette
-ITEM_UPCUT = (2, 6, 20, 54, 58, 66, 84, 86, 96, 104, 106, 134, 136, 200, 216, 224, 226, 274, 276)      # jpn/upcut_local.bin pictures tools/item_pics.py re-letters; the palette is entry + 1
-# upcut_local pictures drawn by cg_names.py (the keycard log tables): stored literal-only, larger than the fan's stream, which
+ITEM_UPCUT = (2, 6, 20, 54, 58, 60, 66, 84, 86, 96, 104, 106, 134, 136, 200, 216, 224, 226, 274, 276)      # jpn/upcut_local.bin pictures tools/item_pics.py re-letters; the palette is entry + 1
+# upcut_local pictures drawn by cg_names.py (the contest venue's plan and the keycard log tables): stored literal-only, larger than the fan's stream, which
 # the loader allows as long as the decoded size is the fan's; checked by check m like the others, minus the stored-size rule
-ITEM_UPCUT_BIG = (210, 242)
+ITEM_UPCUT_BIG = (100, 210, 242)
 UPCUT_FIXED_CAP = 0x2F000      # the picture buffer the cut table's column 1 pictures are streamed into
 
 PLATE_FIRST, PLATE_LAST = 27, 86
@@ -270,8 +292,16 @@ def spt_need(ent):
     return base + 2 * (hint + 1), base + 2 * (real + 1), hint, real
 
 
+# the script entries of jpn/spt.bin (443 of them, the fan's and every build's alike): each must be there and be a script
+SPT_SCRIPTS = tuple(i for a, b in ((0, 0), (2, 2), (4, 16), (18, 19), (21, 37), (52, 337), (339, 395), (397, 432), (434, 463))
+                    for i in range(a, b + 1))
+
+
 def check_spt_need(entries):
     """Check a. -> (worst entry, worst need, exempt needs {entry: need}, count)."""
+    gone = [i for i in SPT_SCRIPTS if not _is_spt(entries.get(i, b''))]
+    if gone:
+        raise BufCheckError('spt entry %d is missing, emptied or not a script (%d such entries)' % (gone[0], len(gone)))
     worst = (None, 0)
     exempt = {}
     count = 0
@@ -362,6 +392,7 @@ def check_card_boxes(entries):
     """Check t. -> (number of {E101}<FFFF> boxes, number closed straight away). Raises when any {E101}<FFFF> is
     followed at once by {E102}: an empty box that waits for a button press (issue 6)."""
     cards, bad = 0, []
+    blank = (0x20, 0x0A, 0x3000)
     for i in sorted(entries):
         ent = entries[i]
         if not _is_spt(ent):
@@ -370,7 +401,10 @@ def check_card_boxes(entries):
             for k in range(len(u) - 3):
                 if u[k] == 0xE101 and u[k + 1] == 0xFFFF:
                     cards += 1
-                    if u[k + 3] == 0xE102:
+                    j = k + 3                   # past {E101} <FFFF>: blanks, pauses and {E104} show nothing
+                    while j < len(u) and (u[j] in blank or u[j] in (0xE104, 0xE106)):
+                        j += 1 if u[j] in blank else 1 + ARITY.get(u[j], 0)
+                    if (j < len(u) and u[j] == 0xE102) or (j >= len(u) and 0xE104 in u[k + 3:]):
                         bad.append((i, r))
     if bad:
         raise BufCheckError('spt %d {E101}<FFFF> box(es) closed straight away by {E102} (an empty box that waits for A), '
@@ -783,6 +817,37 @@ def check_cutdata(cd):
     return records, dsize
 
 
+def check_commence(blob25):
+    """Check z. The Mind Chess start banner's "Commence" flies in as two halves (cells 7 and 8 of idlocal 25, tile
+    fields 112, 192 and 128, 208): where they meet (the last column of field 192, the first of field 128) there
+    may be outline (index 11) but no letter fill, or the cut goes through a letter while they travel."""
+    start = struct.unpack_from('<I', blob25, 8)[0]
+    rgcn = blob25[start:]
+    char = rgcn.find(b'RAHC')
+    mapping = struct.unpack_from('<I', blob25[struct.unpack_from('<I', blob25, 0)[0] + 24:], 8)[0]
+    unit = 32 * (1 << (mapping & 3))
+    data = char + 8 + struct.unpack_from('<I', rgcn, char + 8 + 20)[0]
+    cut = 0
+    if char < 0 or data + 192 * unit + 64 * 32 > len(rgcn):
+        raise BufCheckError('idlocal 25 has no tiles for the two halves of "Commence" (not the banner the build writes)')
+    for field, col in ((192, 63), (128, 0)):
+        inked = 0
+        for ty in range(8):
+            tile = data + field * unit + (ty * 8 + col // 8) * 32
+            for y in range(8):
+                byte = rgcn[tile + y * 4 + (col % 8) // 2]
+                v = byte >> 4 if col % 2 else byte & 15
+                inked += v != 0
+                if v not in (0, 11):
+                    cut += 1
+        if not inked:
+            raise BufCheckError('idlocal 25: column %d of field %d is empty, so the two halves of "Commence" do '
+                                'not meet' % (col, field))
+    if cut:
+        raise BufCheckError('idlocal 25: %d pixels of letter fill lie on the cut between the two halves of '
+                            '"Commence" (the cut goes through a letter)' % cut)
+
+
 def check_blobs(spt, idlocal, cutdata, fan_idlocal):
     """Run checks a-e on the three built files (bytes) and the fan's idlocal.
     Returns the one-line summary; raises BufCheckError on the first failure."""
@@ -792,6 +857,8 @@ def check_blobs(spt, idlocal, cutdata, fan_idlocal):
     c_max, c_where = check_exam_rows(entries)
     t_cards, t_bad = check_card_boxes(entries)
     n_id, changed = check_idlocal(idlocal, fan_idlocal)
+    o25, _s25 = _table(idlocal)[25]
+    check_commence(_decode(idlocal[o25:], 'idlocal entry 25'))
     e_rec, e_size = check_cutdata(cutdata)
     ex = ', '.join('%d at %#x' % kv for kv in sorted(exempt.items())) or 'none'
     ch = ', '.join('%d %d->%d bytes (stored %d)' % ((k,) + v) for k, v in sorted(changed.items())) or 'none'
@@ -800,7 +867,7 @@ def check_blobs(spt, idlocal, cutdata, fan_idlocal):
             '(loose text runs, reported not limited: max %d at entry %d row %d); '
             '(c) exam rows max %d of %d plain units at entry %d row %d; '
             '(d) idlocal %d entries same size as the fan except %s; '
-            '(e) cutdata slot %d has %d of %d records, %d of %d bytes; '
+            '(e) cutdata slot %d has %d of %d records, %d of %d bytes; (z) "Commence" cut between letters; '
             '(t) %d {E101}<FFFF> card boxes, %d closed straight away by {E102}'
             % (a_need, SPT_LIMIT, a_entry, n_spt, ex,
                b_max, BOX_LIMIT, b_where[0], b_where[1], n_boxes, l_max, l_where[0], l_where[1],
@@ -1086,7 +1153,7 @@ def check_item_pics(built_up, fan_up):
     """Check m. The item pictures tools/item_pics.py re-letters in jpn/upcut_local.bin (ITEM_UPCUT, each with its
     palette in the next entry). Each must keep the fan's table field (decoded size, compressed flag), be a real
     LZ11 stream that declares and decodes to exactly that size, be stored in no more bytes than the fan's entry
-    (ITEM_UPCUT_BIG, the keycard log pictures, are exempt from that one rule),
+    (ITEM_UPCUT_BIG, the pictures of tools/cg_names.py, are exempt from that one rule),
     keep the fan's palette entry byte for byte, and differ from the fan's picture only inside its tile data.
     -> {entry: (decoded size, stream bytes used, fan's stored bytes)}."""
     pt, ft = _table(built_up), _table(fan_up)
@@ -1322,6 +1389,509 @@ def rom_files(rom):
     return tuple(rom_file(rom, p) for p in ('jpn/spt.bin', 'jpn/idlocal.bin', 'com/cutdata.bin'))
 
 
+DESC_ENTRIES = (395, 432)
+DESC_LINES, DESC_LINE_LIMIT = 4, 63
+# containers with a u32 offset, u32 size table that the port rewrites entry by entry (spt and cutdata: checks u and w)
+SWEEP = ('com/bustup.bin', 'com/idcom.bin', 'com/logic_keyword.bin', 'com/logicbg.bin', 'com/mapbg.bin', 'com/upcut.bin',
+         'jpn/cutobj_local.bin', 'jpn/idlocal.bin', 'jpn/logic_keyword_local.bin', 'jpn/modelitemlocal.bin',
+         'jpn/opening_local.bin', 'jpn/save_local.bin', 'jpn/title_local.bin', 'jpn/upcut_local.bin')
+REWRITTEN = SWEEP + ('jpn/spt.bin', 'com/cutdata.bin', 'com/kenji2_sound.sdat')
+SWEEP_SIZE = {('jpn/idlocal.bin', 25): 40052}       # the Mind Chess banner, 768 -> 896 tiles
+IDLOCAL_25_HEADERS = '52b9fe1f95211f77d19245cea04918383f269c61ec5a753dbfa40796aed9c16b'
+GRAPHIC_MAGIC = (b'RGCN', b'RLCN', b'RCSN', b'RECN', b'RNAN', b'BTX0')
+ZERO_RUN_SHARE = 0.35        # measured on 1.11.6: at most 0.17 outside upcut_local; half a stream zeroed gives 0.5
+BANNER_ICON_SHA256 = 'e8a76a535365835f9220b8b013da8f004fd530765af1eb2636e445104ec47def'
+# every entry of the SWEEP containers that some step redraws (measured: those that differ from the fan's in 1.11.6 or
+# after it). Every other entry must be the fan's. A step that starts to draw another entry has to add it here.
+REDRAWN = {k: {n for r in v.split() for n in range(int(r.split('-')[0]), int(r.split('-')[-1]) + 1)} for k, v in {
+    'com/bustup.bin':
+        '252-255 264',
+    'com/idcom.bin':
+        '137 280-281 327 403 405 451 453 479 481 483 485 487 489 519 539 541 547 549 555 557 563 572-575 '
+        '735 737 951 953',
+    'com/logic_keyword.bin':
+        '82 92 192',
+    'com/logicbg.bin':
+        '14 34',
+    'com/mapbg.bin':
+        '10 20 22 30 54 56 60',
+    'com/upcut.bin':
+        '128 318 388 392 400 406 408',
+    'jpn/cutobj_local.bin':
+        '2 4 6 8 10 12 16 18 20 22 24 26',
+    'jpn/idlocal.bin':
+        '25 36-38 41 43-45 48-51 55-60 62-67 73-74 77 79 84 90-94 96-97 105 108-110 113-114 116-119 '
+        '122-129 133-135 137-143 145 147 150 152-154 156-157 159-163 167-169 171-173 176-178 180-183 '
+        '185-187 189-197 199-200 203 205-209 211 214-216 225-229 233-236 239-242 246-260 263-268 270 282 '
+        '285 288 291 294 297 300 303 306 309 312 315 318 321 324 327-328 331 334 337 340 343 346 349 352 '
+        '357 364-436 440-532 534-578 583-612 614-621 623-670 673',
+    'jpn/logic_keyword_local.bin':
+        '4-5 8-9 11 13 16-21 23 25-28 30 33-35 39-42 44-50 52-62 80-92 94-95 98-110 112 116-118 121-123 '
+        '125-130 132-133 138-139 143 145 150-155 157 159-160 162 164 167-169 173-176 178-184 186-196 '
+        '214-226 228-229 231-244 246 250-253 255-257 259-264 266-267',
+    'jpn/modelitemlocal.bin':
+        '1',
+    'jpn/opening_local.bin':
+        '0 13-14',
+    'jpn/save_local.bin':
+        '1-2',
+    'jpn/title_local.bin':
+        '0-2',
+    'jpn/upcut_local.bin':
+        '2 6 8-9 18-20 28 32 34 36 40 42 48 52 54 58 60 66 72 74 76 78 80 82 84 86 94 96 98 100 102 104 '
+        '106 108 110 112 114 116 118-120 122 124 126 128 130 134 136 138-200 206 208 210 212 214 216 222 '
+        '224 226 228 230 232 234 238 240 242 244 246 248 250 252 254 256 258 260-261 264 266 268-270 274 '
+        '276 278 280 282 284 286 288 290 292 294 296',
+}.items()}
+# blank pictures. Measured on 1.11.6 and on the build after it: the most common pixel value is at most 0.9961 of a
+# redrawn picture (upcut_local 94), so MOST_ONE_VALUE sits only 0.2% above that: it leaves 0.2% of other pixels where
+# the emptiest picture today has 0.39%. At most 5 of 16 equal parts of a picture are one colour where the fan's part is
+# not (upcut_local 212), limit FLAT_PARTS. A redrawn palette makes at most 0.019 more of its picture black than the
+# fan's does (upcut_local 261), limit BLACK_MORE.
+MOST_ONE_VALUE = 0.998
+MOST_ONE_TILE = 0.9       # of a screen map's entries (title_local 2: 0.41 today, the fan's 0.34)
+FLAT_PARTS = 6
+FLAT_CONTAINERS = ('jpn/opening_local.bin', 'jpn/save_local.bin', 'jpn/title_local.bin', 'jpn/upcut_local.bin')
+BLACK_MORE = 0.10
+ONE_COLOUR = 0.9       # of a redrawn palette's entries (today at most 0.56, upcut_local 19)
+BLACK_CONTAINERS = ('jpn/opening_local.bin', 'jpn/upcut_local.bin')     # palette entry = picture entry + 1
+# sound: the files the voice step rewrites, the sample rates it writes, and the longest run of one byte value in a
+# sample (today at most 0.059 of its data, the fan's own samples reach 0.173; silence is 1.0)
+SOUND_CHANGED = (412, 413, 414, 415, 416, 417, 452, 454, 473, 491, 492, 493, 494, 495, 496, 497, 498, 539, 583, 584)
+SOUND_RATES = (22050, 32000)
+SAMPLE_RUN = 0.25
+# arm9, arm7, both overlay tables and every overlay of the fan ROM (the port changes no code)
+CODE_SHA256 = 'e99aa2a1759083cbfcdc74bb1156930c0fc76d6ae67be5e2ca4f4bee6a834481'
+LOW_NIBBLE = bytes(v & 15 for v in range(256))
+HIGH_NIBBLE = bytes(v >> 4 for v in range(256))
+
+
+def _headers(dec):
+    """[(position, the header bytes)] of every graphic part in a decoded entry."""
+    out = []
+    for m in GRAPHIC_MAGIC:
+        p = dec.find(m)
+        while p >= 0:
+            out.append((p, dec[p:p + (48 if m in (b'RGCN', b'BTX0') else 40)]))
+            p = dec.find(m, p + 4)
+    return out
+
+
+def _zero_run(b):
+    return max((len(m) for m in re.findall(rb'\x00+', b)), default=0)
+
+
+def _pixels(dec):
+    """-> (the pixel bytes, True for 4 bits a pixel) of the RGCN in a decoded entry, or None."""
+    p = dec.find(b'RAHC')
+    if p < 0:
+        return None
+    depth = struct.unpack_from('<I', dec, p + 12)[0]
+    size, off = struct.unpack_from('<II', dec, p + 24)
+    return dec[p + 8 + off:p + 8 + off + size], depth == 3
+
+
+def _counts(pixels):
+    """-> [how many pixels have each value 0..255]."""
+    data, four = pixels
+    parts = (data.translate(LOW_NIBBLE), data.translate(HIGH_NIBBLE)) if four else (data,)
+    total = collections.Counter()
+    for p in parts:
+        total.update(p)
+    return [total[v] for v in range(256)]
+
+
+def _flat_parts(pixels):
+    """-> for each of 16 equal parts of the picture, is it one colour."""
+    data, four = pixels
+    n = len(data) // 16
+    out = []
+    for k in range(16):
+        s = set(data[k * n:(k + 1) * n])
+        out.append(len(s) == 1 and (not four or min(s) & 15 == min(s) >> 4))
+    return out
+
+
+def check_picture(name, what, built, fan):
+    """Check x (blank pictures) on one changed decoded entry."""
+    if built[:4] == b'RLCN':
+        at = built.find(b'TTLP')
+        size, off = struct.unpack_from('<II', built, at + 16)
+        colours = struct.unpack_from('<%dH' % (size // 2), built, at + 8 + off)
+        n = collections.Counter(colours).most_common(1)[0][1]
+        if n > ONE_COLOUR * len(colours):
+            raise BufCheckError('%s: %d of the %d colours of the palette are the same (blank)' % (what, n, len(colours)))
+    if built[:4] == b'RCSN':
+        at = built.find(b'NRCS')
+        size = struct.unpack_from('<I', built, at + 16)[0]
+        tiles = struct.unpack_from('<%dH' % (size // 2), built, at + 20)
+        n = collections.Counter(tiles).most_common(1)[0][1]
+        if n > MOST_ONE_TILE * len(tiles):
+            raise BufCheckError('%s: %d of the %d places of the screen map hold one tile (blank)' % (what, n, len(tiles)))
+    if built[:4] == b'BTX0':
+        import bag_tex
+        try:
+            textures = bag_tex.parse(built)['textures']
+        except (bag_tex.BagTexError, struct.error) as e:
+            raise BufCheckError('%s: its textures cannot be read (%s)' % (what, e))
+        for tex, t in sorted(textures.items()):
+            data, old_data = (d[t['off']:t['off'] + t['size']] for d in (built, fan))
+            if data and data != old_data:
+                share = collections.Counter(data).most_common(1)[0][1] / len(data)
+                if share > MOST_ONE_VALUE:
+                    raise BufCheckError('%s: texture %s is blank (%.4f of its bytes have one value, limit %.3f)'
+                                        % (what, tex, share, MOST_ONE_VALUE))
+    new = _pixels(built)
+    if new is None or not new[0]:
+        return
+    counts = _counts(new)
+    if max(counts) > MOST_ONE_VALUE * sum(counts):
+        raise BufCheckError('%s: the picture is blank (%.4f of its pixels have one value, limit %.3f)'
+                            % (what, max(counts) / sum(counts), MOST_ONE_VALUE))
+    old = _pixels(fan)
+    if name in FLAT_CONTAINERS and old is not None and len(old[0]) == len(new[0]):
+        n = sum(a and not b for a, b in zip(_flat_parts(new), _flat_parts(old)))
+        if n > FLAT_PARTS:
+            raise BufCheckError('%s: %d of 16 parts of the picture are one colour where the fan\'s are not (limit %d)'
+                                % (what, n, FLAT_PARTS))
+
+
+def _black_share(picture, palette):
+    at = palette.find(b'TTLP')
+    size, off = struct.unpack_from('<II', palette, at + 16)
+    colours = struct.unpack_from('<%dH' % (size // 2), palette, at + 8 + off)
+    counts = _counts(_pixels(picture))
+    return sum(n for v, n in enumerate(counts[:len(colours)]) if not colours[v] & 0x7FFF) / sum(counts)
+
+
+def check_sweep(name, built, fan):
+    """Check x on one container. -> number of entries that differ from the fan's (raises when there are none)."""
+    pt, ft = _table(built), _table(fan)
+    if len(pt) != len(ft):
+        raise BufCheckError('%s has %d slots, the fan %d' % (name, len(pt), len(ft)))
+    live = [[i for i, (_o, s) in enumerate(t) if s & 0x7FFFFFFF] for t in (pt, ft)]
+    if live[0] != live[1]:
+        raise BufCheckError('%s: the empty slots are not the fan\'s' % name)
+    if len({pt[i][0] for i in live[0]}) < len({ft[i][0] for i in live[1]}):
+        raise BufCheckError('%s: two slots point at the same entry where the fan\'s do not' % name)
+    ends = []
+    for t, d, idx in ((pt, built, live[0]), (ft, fan, live[1])):
+        offs = sorted({t[i][0] for i in idx}) + [len(d)]
+        ends.append(dict(zip(offs, offs[1:])))
+    changed = 0
+    for i in live[0]:
+        what = '%s entry %d' % (name, i)
+        size = pt[i][1] & 0x7FFFFFFF
+        want = SWEEP_SIZE.get((name, i))
+        if want is None:
+            if pt[i][1] != ft[i][1]:
+                raise BufCheckError('%s: table field %#x, the fan\'s %#x' % (what, pt[i][1], ft[i][1]))
+        elif size != want or (pt[i][1] ^ ft[i][1]) & 0x80000000:
+            raise BufCheckError('%s: table field %#x, expected %d decoded bytes' % (what, pt[i][1], want))
+        a = built[pt[i][0]:ends[0][pt[i][0]]]
+        b = fan[ft[i][0]:ends[1][ft[i][0]]]
+        if a == b:
+            continue
+        x, y = (_decode(v, what) if t[i][1] & 0x80000000 else v[:t[i][1] & 0x7FFFFFFF] for v, t in ((b, ft), (a, pt)))
+        if len(y) != size:
+            raise BufCheckError('%s decodes to %d bytes, the table says %d (a cut stream)' % (what, len(y), size))
+        if x == y:
+            continue
+        changed += 1
+        if want is None:
+            for p, h in _headers(x):
+                if y[p:p + len(h)] != h:
+                    raise BufCheckError('%s: the graphic header at %#x is not the fan\'s' % (what, p))
+        else:
+            h = b''.join(v for _p, v in _headers(y))
+            if hashlib.sha256(h).hexdigest() != IDLOCAL_25_HEADERS:
+                raise BufCheckError('%s: its graphic headers are not the ones the build writes' % what)
+        if name != 'jpn/upcut_local.bin' and _zero_run(y) - _zero_run(x) > ZERO_RUN_SHARE * len(y):
+            raise BufCheckError('%s: %d zero bytes in a row where the fan has %d (of %d): the stream looks zeroed'
+                                % (what, _zero_run(y), _zero_run(x), len(y)))
+        if i not in REDRAWN[name]:
+            raise BufCheckError('%s is not the fan\'s picture, and no step redraws it' % what)
+        check_picture(name, what, y, x)
+        if name in BLACK_CONTAINERS and y[:4] == b'RLCN' and i - 1 in live[0]:
+            pics = []
+            for t, d, e in ((pt, built, ends[0]), (ft, fan, ends[1])):
+                st = d[t[i - 1][0]:e[t[i - 1][0]]]
+                pics.append(_decode(st, what) if t[i - 1][1] & 0x80000000 else st[:t[i - 1][1] & 0x7FFFFFFF])
+            if _pixels(pics[0]) is not None and _pixels(pics[1]) is not None:
+                new_black, fan_black = _black_share(pics[0], y), _black_share(pics[1], x)
+                if new_black - fan_black > BLACK_MORE:
+                    raise BufCheckError('%s: with this palette %.3f of its picture is black, with the fan\'s %.3f'
+                                        % (what, new_black, fan_black))
+    if not changed:
+        raise BufCheckError('%s: no entry differs from the fan\'s, so nothing was checked' % name)
+    return changed
+
+
+def check_spt_fan(spt, fan_spt):
+    """Check u. -> (slots held to the fan's bytes, rows bounds-checked)."""
+    pt, ft = _table(spt), _table(fan_spt)
+    if len(pt) != len(ft):
+        raise BufCheckError('spt has %d slots, the fan %d' % (len(pt), len(ft)))
+    for i, ((_o, l), (_p, m)) in enumerate(zip(pt, ft)):
+        if bool(l) != bool(m):
+            raise BufCheckError('spt slot %d: size %d, the fan\'s %d' % (i, l, m))
+    spans = sorted((o, o + l, i) for i, (o, l) in enumerate(pt) if l)
+    for (_a, end, i), (start, _b, j) in zip(spans, spans[1:]):
+        if start < end:
+            raise BufCheckError('spt slots %d and %d share their bytes' % (i, j))
+    built, fan = spt_entries(spt), spt_entries(fan_spt)
+    same, rows = 0, 0
+    for i, ent in sorted(built.items()):
+        if i in SPT_EXEMPT or not _is_spt(fan[i]):
+            same += 1
+            if ent != fan[i]:
+                raise BufCheckError('spt entry %d is not the fan\'s bytes' % i)
+            continue
+
+        def outside(e):
+            h, recs = parse(e, ds=True)
+            starts = [h['dstart']] + [r[1] for r in recs]
+            lens = [h['lead']] + [r[2] for r in recs]
+            return len(starts), {r for r, (a, n) in enumerate(zip(starts, lens)) if a < h['recend'] - 4 or a + 2 * n > len(e)}
+
+        try:
+            n, bad = outside(ent)
+        except (struct.error, ValueError) as e:
+            raise BufCheckError('spt entry %d: its row table does not parse (%s)' % (i, e))
+        rows += n
+        new = sorted(bad - outside(fan[i])[1])
+        if new:
+            raise BufCheckError('spt entry %d row %d lies outside the entry' % (i, new[0]))
+    if not same or not rows:
+        raise BufCheckError('check u compared nothing')
+    return same, rows
+
+
+def check_desc_rows(entries):
+    """Check v. -> (rows, longest line)."""
+    rows, best = 0, 0
+    for i in DESC_ENTRIES:
+        ent = entries.get(i)
+        if ent is None or not _is_spt(ent):
+            raise BufCheckError('description entry %d is missing or not a script' % i)
+        for r, _a, _ln, u in all_strings(ent, ds=True):
+            lines, k = [0], 0
+            while k < len(u):
+                v = u[k]
+                if _skip_code(v):
+                    k += 1 + ARITY.get(v, 0)
+                    continue
+                if v == 0x0A:
+                    lines.append(0)
+                else:
+                    lines[-1] += 1
+                k += 1
+            rows += 1
+            if len(lines) > DESC_LINES or max(lines) > DESC_LINE_LIMIT:
+                raise BufCheckError('description %d row %d: %d lines, the longest %d units (limits %d and %d)'
+                                    % (i, r, len(lines), max(lines), DESC_LINES, DESC_LINE_LIMIT))
+            best = max(best, max(lines))
+    if not rows:
+        raise BufCheckError('check v compared nothing')
+    return rows, best
+
+
+def check_cutdata_slots(cd, fan_cd):
+    """Check w. -> slots checked."""
+    pt, ft = _table(cd), _table(fan_cd)
+    if len(pt) != len(ft):
+        raise BufCheckError('cutdata has %d slots, the fan %d' % (len(pt), len(ft)))
+
+    def decoded(d, t, i):
+        o, s = t[i]
+        end = min([q for q, z in t if z and q > o] + [len(d)])
+        out = _decode(d[o:end], 'cutdata slot %d' % i) if s & 0x80000000 else d[o:o + (s & 0x7FFFFFFF)]
+        if len(out) != s & 0x7FFFFFFF:
+            raise BufCheckError('cutdata slot %d decodes to %d bytes, table says %d' % (i, len(out), s & 0x7FFFFFFF))
+        return out
+
+    live = [i for i, (_o, s) in enumerate(ft) if s]
+    for i, ((_o, s), (_p, z)) in enumerate(zip(pt, ft)):
+        if bool(s) != bool(z):
+            raise BufCheckError('cutdata slot %d: size %#x, the fan\'s %#x' % (i, s, z))
+    if len({pt[i][0] for i in live}) != len({ft[i][0] for i in live}):
+        raise BufCheckError('cutdata: two slots point at the same place')
+    for i in live:
+        blob = decoded(cd, pt, i)
+        records = struct.unpack_from('<H', blob, 4)[0] if len(blob) >= 8 else -1
+        if len(blob) != 20 + 44 * records:
+            raise BufCheckError('cutdata slot %d declares %d records in %d bytes (expected %d)'
+                                % (i, records, len(blob), 20 + 44 * records))
+        if i != CUT_SLOT and blob != decoded(fan_cd, ft, i):
+            raise BufCheckError('cutdata slot %d is not the fan\'s data' % i)
+    if not live:
+        raise BufCheckError('check w compared nothing')
+    return len(live)
+
+
+def check_untouched(rom, dumpdir):
+    """Check x (files). Every file of dumpdir/ds_fan the port does not rewrite is the fan's. -> how many."""
+    root = os.path.join(dumpdir, 'ds_fan')
+    n = 0
+    for folder, _dirs, files in os.walk(root):
+        for f in files:
+            path = os.path.relpath(os.path.join(folder, f), root).replace(os.sep, '/')
+            if path in REWRITTEN:
+                continue
+            with open(os.path.join(folder, f), 'rb') as h:
+                if rom_file(rom, path) != h.read():
+                    raise BufCheckError('%s is not the fan\'s file; the port does not rewrite it' % path)
+            n += 1
+    if n < 30:
+        raise BufCheckError('only %d untouched files compared (dump/ds_fan incomplete?)' % n)
+    return n
+
+
+def check_fan(rom, dumpdir):
+    """Checks u to x. -> the summary."""
+    def fan(path):
+        with open(os.path.join(dumpdir, 'ds_fan', *path.split('/')), 'rb') as f:
+            return f.read()
+
+    spt = rom_file(rom, 'jpn/spt.bin')
+    same, rows = check_spt_fan(spt, fan('jpn/spt.bin'))
+    n_desc, desc = check_desc_rows(spt_entries(spt))
+    n_cut = check_cutdata_slots(rom_file(rom, 'com/cutdata.bin'), fan('com/cutdata.bin'))
+    swept = sum(check_sweep(p, rom_file(rom, p), fan(p)) for p in SWEEP)
+    return ('(u) %d script slots the fan\'s bytes, %d rows inside their entries; (v) %d description rows, longest line %d; '
+            '(w) %d cutdata slots; (x) %d changed entries of %d containers decode in full with the fan\'s headers, %d '
+            'other files the fan\'s' % (same, rows, n_desc, desc, n_cut, swept, len(SWEEP), check_untouched(rom, dumpdir)))
+
+
+def check_sound(built, fan):
+    """Check y (sound). -> (files changed, samples checked in them)."""
+    def parts(d, built=False):
+        if d[:4] != b'SDAT' or (built and struct.unpack_from('<I', d, 8)[0] != len(d)):   # the fan's own field is 65 short
+            raise BufCheckError('kenji2_sound.sdat: header size field is not the file length %d' % len(d))
+        fat_off = struct.unpack_from('<I', d, 0x20)[0]
+        nf = struct.unpack_from('<I', d, fat_off + 8)[0]
+        fat = [struct.unpack_from('<II', d, fat_off + 12 + 16 * i) for i in range(nf)]
+        for i, (o, s) in enumerate(fat):
+            if o + s > len(d) or (i and o < sum(fat[i - 1])):
+                raise BufCheckError('kenji2_sound.sdat: file %d runs outside its place' % i)
+        return [d[o:o + s] for o, s in fat]
+
+    new, old = parts(built, True), parts(fan)
+    if not new or len(new) != len(old):
+        raise BufCheckError('kenji2_sound.sdat holds %d files, the fan\'s %d' % (len(new), len(old)))
+    for at, block in ((0x10, 'SYMB'), (0x18, 'INFO')):
+        a, b = (d[o:o + s] for d, (o, s) in ((built, struct.unpack_from('<II', built, at)),
+                                              (fan, struct.unpack_from('<II', fan, at))))
+        if a != b:
+            raise BufCheckError('kenji2_sound.sdat: the %s block is not the fan\'s' % block)
+    changed, samples = set(), 0
+    for i, (f, g) in enumerate(zip(new, old)):
+        if f == g:
+            continue
+        changed.add(i)
+        what = 'kenji2_sound.sdat file %d' % i
+        if f[:4] != g[:4] or struct.unpack_from('<I', f, 8)[0] != len(f):
+            raise BufCheckError('%s: not a %r of its own size' % (what, g[:4]))
+        if i not in SOUND_CHANGED or f[:4] != b'SWAR':
+            raise BufCheckError('%s differs from the fan\'s, and the voice step rewrites only its %d sample archives'
+                                % (what, len(SOUND_CHANGED)))
+        count = struct.unpack_from('<I', f, 0x38)[0]
+        if count != struct.unpack_from('<I', g, 0x38)[0] or not count:
+            raise BufCheckError('%s holds %d samples, not the fan\'s number' % (what, count))
+        offs = list(struct.unpack_from('<%dI' % count, f, 0x3C)) + [len(f)]
+        fan_offs = struct.unpack_from('<%dI' % count, g, 0x3C)
+        for k, (a, b) in enumerate(zip(offs, offs[1:])):
+            kind, loop, rate, _time, start, length = struct.unpack_from('<BBHHHI', f, a)
+            if loop != g[fan_offs[k] + 1]:
+                raise BufCheckError('%s sample %d: loop flag %d, the fan\'s %d' % (what, k, loop, g[fan_offs[k] + 1]))
+            if rate not in SOUND_RATES:
+                raise BufCheckError('%s sample %d: sample rate %d Hz' % (what, k, rate))
+            data = f[a + 12:b]
+            run = max((sum(1 for _ in grp) for _v, grp in itertools.groupby(data)), default=0)
+            if run > SAMPLE_RUN * len(data):
+                raise BufCheckError('%s sample %d: %d of its %d bytes are one value in a row (silent?)'
+                                    % (what, k, run, len(data)))
+            if kind > 2 or not 0 <= b - (a + 12 + 4 * (start + length)) < 4:
+                raise BufCheckError('%s sample %d: its length does not end where the next one starts' % (what, k))
+            samples += 1
+    if len(changed) != len(SOUND_CHANGED) or not samples:
+        raise BufCheckError('kenji2_sound.sdat: %d files changed, the voice step changes %d (it did not run fully?)'
+                            % (len(changed), len(SOUND_CHANGED)))
+    return len(changed), samples
+
+
+def code_parts(rom):
+    """arm9, arm7, the two overlay tables and every overlay of a ROM image."""
+    def u(at):
+        return struct.unpack_from('<I', rom, at)[0]
+    out = [rom[u(0x20):u(0x20) + u(0x2C)], rom[u(0x30):u(0x30) + u(0x3C)]]
+    for at in (0x50, 0x58):
+        table = rom[u(at):u(at) + u(at + 4)]
+        out.append(table)
+        for k in range(len(table) // 32):
+            a, b = struct.unpack_from('<II', rom, u(0x48) + 8 * struct.unpack_from('<I', table, 32 * k + 24)[0])
+            out.append(rom[a:b])
+    return out
+
+
+def check_code(rom, fan_rom=None):
+    """Check y (code). The code is the fan's: compared with fan_rom's when given, else with CODE_SHA256.
+    -> the number of parts."""
+    parts = code_parts(rom)
+    if fan_rom is not None:
+        same = parts == code_parts(fan_rom)
+    else:
+        h = hashlib.sha256()
+        for p in parts:
+            h.update(struct.pack('<I', len(p)))
+            h.update(p)
+        same = h.hexdigest() == CODE_SHA256
+    if not same:
+        raise BufCheckError('arm9, arm7 or an overlay is not the fan\'s code')
+    return len(parts)
+
+
+def check_banner(rom, fan_rom=None):
+    """Check y (banner). The icon is the fan's: compared with fan_rom's when given, else with BANNER_ICON_SHA256.
+    -> the number of titles."""
+    from banner import crc16
+    off = struct.unpack_from('<I', rom, 0x68)[0]
+    block = rom[off:off + 0x840]
+    if not off or len(block) != 0x840 or struct.unpack_from('<H', block, 0)[0] != 1:
+        raise BufCheckError('no version 1 banner at %#x' % off)
+    if struct.unpack_from('<H', block, 2)[0] != crc16(block[0x20:0x840]):
+        raise BufCheckError('the banner CRC does not match its contents')
+    icon = block[0x20:0x240]
+    if fan_rom is not None:
+        at = struct.unpack_from('<I', fan_rom, 0x68)[0]
+        same = icon == fan_rom[at + 0x20:at + 0x240]
+    else:
+        same = hashlib.sha256(icon).hexdigest() == BANNER_ICON_SHA256
+    if not same:
+        raise BufCheckError('the banner icon is not the fan\'s')
+    for k in range(6):
+        units = struct.unpack_from('<128H', block, 0x240 + 0x100 * k)
+        if 0 not in units or not units[0]:
+            raise BufCheckError('banner title %d is empty or not terminated' % k)
+    return 6
+
+
+def run_final(rom_path, dumpdir, fan_rom=None):
+    """Every check on the FINISHED ROM (after voices, compact and banner). Returns the summary; raises BufCheckError."""
+    line = run(rom_path, dumpdir)
+    with open(rom_path, 'rb') as f:
+        rom = f.read()
+    with open(os.path.join(dumpdir, 'ds_fan', 'com', 'kenji2_sound.sdat'), 'rb') as f:
+        fan_sound = f.read()
+    changed, samples = check_sound(rom_file(rom, 'com/kenji2_sound.sdat'), fan_sound)
+    base = None
+    if fan_rom is not None:
+        with open(fan_rom, 'rb') as f:
+            base = f.read()
+    return ('finished ROM: %s; (y) sound: %d changed files, %d samples end where they should; banner CRC, icon and %d '
+            'titles; %d code parts the fan\'s' % (line, changed, samples, check_banner(rom, base), check_code(rom, base)))
+
+
 def run(rom_path, dumpdir):
     """Check the built ROM at rom_path against the fan's idlocal in dumpdir.
     Returns the summary line; raises BufCheckError."""
@@ -1331,6 +1901,7 @@ def run(rom_path, dumpdir):
         fan = f.read()
     spt, idl, cut = rom_files(rom)
     line = check_blobs(spt, idl, cut, fan)
+    line += '; ' + check_fan(rom, dumpdir)
     with open(os.path.join(dumpdir, 'ds_fan', 'jpn', 'logic_keyword_local.bin'), 'rb') as f:
         fan_logic = f.read()
     n, past = check_logic_cards(rom_file(rom, 'jpn/logic_keyword_local.bin'), fan_logic)
@@ -1408,4 +1979,5 @@ def run(rom_path, dumpdir):
 
 
 if __name__ == '__main__':
-    print(run(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else 'dump'))
+    # python tools/bufcheck.py <finished rom> [dump [fan rom]]
+    print(run_final(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else 'dump', sys.argv[3] if len(sys.argv) > 3 else None))

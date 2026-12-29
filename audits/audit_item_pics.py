@@ -15,37 +15,23 @@ The same check run on the fan ROM itself must fail (the old wording is still the
 control runs every time, so a detector that stops detecting is noticed.
 
     python audits/audit_item_pics.py [rom.nds] [fan_rom.nds]
+
+Exit codes are audits/auditlib.py's: 0 all compared and right, 1 wrong ("BAD entry N" lines), 2 could not do the job.
 """
 import os as _os
 import sys as _sys
 
 _REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
 _sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+_sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 
 import hashlib
+import re
 import numpy as np
+import auditlib as A
 
 NCC_MAX = 0.80
-
-
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the first argument'
-                     % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it as the second argument')
-    return rom
+FLOOR = 50                      # every registered picture; fewer compared is "could not do it"
 
 
 def _ncc(a, b):
@@ -73,6 +59,13 @@ def _lum(rgb):
     return np.asarray(rgb, np.float64) @ np.array([0.299, 0.587, 0.114])
 
 
+def _not_flat(what, rgb, problems):
+    """A box that came out one flat colour holds no lettering at all. (NCC calls a flat box "1.0", which passes
+    every "closer to Capcom's than to the fan's" comparison.)"""
+    if len(np.unique(np.asarray(rgb).reshape(-1, 3), axis=0)) == 1:
+        problems.append('%s: the box is one flat colour' % what)
+
+
 def _region_checks(what, bgrid, fgrid, bpal, fpal, spec, problems):
     ox0, oy0, ox1, oy1 = spec['old']
     if bgrid.shape != fgrid.shape:
@@ -90,7 +83,9 @@ def _region_checks(what, bgrid, fgrid, bpal, fpal, spec, problems):
     if spec.get('mode') == 'blank':
         if len(np.unique(bgrid[oy0:oy1, ox0:ox1])) != 1:
             problems.append('%s: the wiped box is not one flat index' % what)
-    elif _ncc(bl, fl) >= NCC_MAX:
+        return
+    _not_flat(what, np.array(bpal)[bgrid[oy0:oy1, ox0:ox1]], problems)
+    if _ncc(bl, fl) >= NCC_MAX:
         problems.append('%s: the box still reads as the fan\'s lettering (NCC %.2f >= %.2f)' % (what, _ncc(bl, fl), NCC_MAX))
 
 
@@ -134,13 +129,39 @@ def check(rom, fan_rom, classes=None):
         _region_checks(what, np.array(cs.grid(eb), np.uint8), np.array(cs.grid(ef), np.uint8),
                        nclr(pb), nclr(pf), spec, problems)
     problems += check_swaps(up_b, up_f, classes)
+    problems += check_plates(up_b, up_f, classes)
     problems += check_bubbles(up_b, up_f, classes)
     problems += check_banners(up_b, up_f, classes)
     problems += check_newspapers(up_b, up_f, classes)
-    problems += check_keycard_log(up_b, up_f, classes)
+    problems += check_cg_names(up_b, up_f, classes)
     problems += check_button(rom, fan_rom)
     problems += check_icons(rom, fan_rom, classes)
     problems += check_newsicons(rom, fan_rom, classes)
+    return problems
+
+
+def check_plates(up_b, up_f, classes=None):
+    """The breaker panel (item_pics.UPCUT_PLATES): the palette is the fan's and the picture is exactly what
+    item_pics.paint_breaker draws on the fan's."""
+    import item_pics as P
+    from nitro import nclr
+    problems = []
+    for e, spec in sorted(P.UPCUT_PLATES.items()):
+        if classes and spec['cls'] not in classes:
+            continue
+        what = 'upcut_local entry %d (plates)' % e
+        _see(what)
+        if hashlib.sha256(up_f.blob(e)).hexdigest() != spec['sha']:
+            problems.append("%s: the fan ROM is not the fan's" % what)
+            continue
+        gb, gf = P.pic_grid(up_b.blob(e)), P.pic_grid(up_f.blob(e))
+        pb, pf = nclr(up_b.blob(e + 1)), nclr(up_f.blob(e + 1))
+        if pb != pf:
+            problems.append("%s: palette is not the fan's" % what)
+        pal = np.array(list(pf) + [(255, 0, 255)] * (256 - len(pf)), np.float64)
+        want = P.paint_breaker(gf, pal)
+        if not np.array_equal(gb, want):
+            problems.append('%s: not the three plates paint_breaker draws (%d px differ)' % (what, int((gb != want).sum())))
     return problems
 
 
@@ -180,6 +201,11 @@ def check_swaps(up_b, up_f, classes=None):
         except P.ItemError as ex:
             problems.append('%s: %s' % (what, ex))
             continue
+        if spec.get('keep_row'):
+            lost = int((P.keep_fan_row(gb, gf, spec['keep_row']) != gb).sum())
+            if lost:
+                problems.append("%s: the row under the board is not the fan's (%d px)" % (what, lost))
+        _not_flat(what, np.array(pb)[gb[y0:y1, x0:x1]], problems)
         h, w = gf.shape
         want = _lum(P.resample(tex, reg[str(e)]['reg'] if str(e) in reg else P.CROP_REG, w, h))[y0:y1, x0:x1]
         a = _ncc(_lum(np.array(pb)[gb[y0:y1, x0:x1]]), want)
@@ -358,9 +384,11 @@ def check_newspapers(up_b, up_f, classes=None):
     return problems
 
 
-# the fan's keycard log pictures (jpn/upcut_local.bin 210 and 242, redrawn by tools/cg_names.py): sha256 of the graphics and the
+# the fan's contest venue plan and keycard log pictures (jpn/upcut_local.bin 100, 210 and 242, redrawn by tools/cg_names.py): sha256 of the graphics and the
 # palette entry
-KEYCARD_LOG_FAN = {
+CG_NAMES_FAN = {
+    100: ('ea09b7b7e1c1e14c3dc4fad1750972476083853ee2848342c20baaafa63355bf',
+          '9ac0fa0f51c937e9c11afc73057eace532035c5d37a2dcc7d0b6dc72b5c40785'),
     210: ('bb2e9454290a2e020422de2442e115ff2de45f23afd71af4742bbe15ce2a8b29',
           '13cf240dbab2e6e287caf16908f3c8d934ff9b5f26436896993260498d2fadb5'),
     242: ('d7eaa94b4cda895f73ce96ac906b38f850fcc18c39adca0a39252cb3ab48038c',
@@ -368,8 +396,21 @@ KEYCARD_LOG_FAN = {
 }
 
 
-def check_keycard_log(up_b, up_f, classes=None):
-    """The keycard log tables (upcut_local 210 and 242): the built picture is exactly what tools/cg_names.py draws on the fan's
+# the finished pictures as they were looked at and approved (2026-12-24). cg_names draws both the ROM and the audit's reference, so
+# only these pins catch a wrong word or baseline in cg_names itself. Change one only after looking at the new picture.
+CG_NAMES_DONE = {
+    100: '3d123337bdbbeb31edd63963fbea376bedbddcc8028572819a41bc27c5eb2788',
+    210: '94c33249db15c788a8cae7002d19ed5a2cd84fbcbff2d38635df0c6a41e3a2f6',
+    242: 'ffb8d4f9cc92ef7fc84ce5f040a9d48cf36ba25aa4e21bda38fa53b8db0c152e',
+}
+# where the contest venue plan may differ from the fan's: (x0, x1, y0, y1) of the four rooms' names, the hall, the lift, the garden
+VENUE_BOXES = [(40, 98, 42, 56), (161, 206, 42, 56), (16, 71, 88, 101), (191, 235, 88, 101), (112, 144, 87, 97), (119, 136, 46, 56),
+               (106, 149, 177, 187)]
+
+
+def check_cg_names(up_b, up_f, classes=None):
+    """The contest venue plan (upcut_local 100): the built picture is exactly what tools/cg_names.py draws on the fan's, and
+    nothing outside VENUE_BOXES differs. The keycard log tables (upcut_local 210 and 242): the built picture is exactly what tools/cg_names.py draws on the fan's
     picture (Capcom's layout and wording), the palette is the fan's, nothing below the table's name rows differs but the moved
     column line (x 136 to 156), and the old column heads are gone."""
     import cg_names as C
@@ -379,8 +420,8 @@ def check_keycard_log(up_b, up_f, classes=None):
     if classes and 'keycard' not in classes:
         return problems
     faces = C.make_faces()
-    for e, (gsha, psha) in sorted(KEYCARD_LOG_FAN.items()):
-        what = 'upcut_local entry %d (keycard log)' % e
+    for e, (gsha, psha) in sorted(CG_NAMES_FAN.items()):
+        what = 'upcut_local entry %d (%s)' % (e, 'contest venue plan' if e == 100 else 'keycard log')
         _see(what)
         fg, fp = P._content(up_f, e), P._content(up_f, e + 1)
         if hashlib.sha256(fg).hexdigest() != gsha or hashlib.sha256(fp).hexdigest() != psha:
@@ -391,10 +432,16 @@ def check_keycard_log(up_b, up_f, classes=None):
             problems.append("%s: palette is not the fan's" % what)
         want = C.apply_entry(fg, nclr(fp), C.EDITS[e], faces, [], e)
         if bg != want:
-            problems.append("%s: the picture is not the keycard log as cg_names draws it (Keycard Log heading, User ID / Time of Use / "
-                            "User Name, the Capcom names)" % what)
+            problems.append("%s: the picture is not as cg_names draws it (Capcom's names, headings and layout)" % what)
+        if hashlib.sha256(bg).hexdigest() != CG_NAMES_DONE[e]:
+            problems.append('%s: not the picture that was looked at and approved (CG_NAMES_DONE)' % what)
         gb, gf = P.pic_grid(bg), P.pic_grid(fg)
         ys, xs = np.where(gb != gf)
+        if e == 100:
+            out = [(int(x), int(y)) for x, y in zip(xs, ys) if not any(a <= x <= b and c <= y <= d for a, b, c, d in VENUE_BOXES)]
+            if out:
+                problems.append('%s: %d changed pixels outside the names, first %r' % (what, len(out), out[0]))
+            continue
         out = [(int(x), int(y)) for x, y in zip(xs, ys) if not (5 <= y < 90 or x in (136, 156))]
         if out:
             problems.append('%s: %d changed pixels below the name rows other than the moved column line, first %r' % (what, len(out), out[0]))
@@ -444,6 +491,7 @@ def check_icons(rom, fan_rom, classes=None):
             continue
         gb, gf = np.array(cs.grid(eb), np.uint8), np.array(cs.grid(ef), np.uint8)
         x0, y0, x1, y1 = lc['box']
+        _not_flat(what, np.array(nclr(pb))[gb[y0:y1, x0:x1]], problems)
         outside = [(int(x), int(y)) for y, x in zip(*np.where(gb != gf)) if not (x0 <= x < x1 and y0 <= y < y1)]
         if outside:
             problems.append('%s: %d changed pixels outside the declared box %r, first %r' % (what, len(outside), lc['box'], outside[0]))
@@ -537,6 +585,7 @@ def check_newsicons(rom, fan_rom, classes=None):
             problems.append('%s: %d changed pixels outside the declared boxes %r, first %r' % (what, len(out), boxes, out[0]))
         pal = np.array(nclr(pf), np.float64)
         for (x0, y0, x1, y1) in boxes:
+            _not_flat(what, pal[gb[y0:y1, x0:x1]], problems)
             n = _ncc(_lum(pal[gb[y0:y1, x0:x1]]), _lum(pal[gf[y0:y1, x0:x1]]))
             if n >= NCC_MAX:
                 problems.append("%s: the box %r still reads as the fan's lettering (NCC %.2f >= %.2f)" % (what, (x0, y0, x1, y1), n, NCC_MAX))
@@ -583,36 +632,40 @@ def check_button(rom, fan_rom):
     return problems
 
 
+def _entry(problem):
+    m = re.search(r'entry (\d+)', problem)
+    return int(m.group(1)) if m else 357        # the only unnumbered picture is the menu button, idlocal 357
+
+
 def main(argv):
-    rom_path = argv[1] if len(argv) > 1 else _default_built()
-    fan_path = argv[2] if len(argv) > 2 else _default_fan()
-    rom = open(rom_path, 'rb').read()
-    fan = open(fan_path, 'rb').read()
+    rom_path = argv[1] if len(argv) > 1 else A.default_built()
+    fan_path = A.fan_rom(argv[2] if len(argv) > 2 else None)
+    rom = A.read(rom_path)
+    fan = A.read(fan_path)
+    A.not_fan(A.file_of(rom, 'jpn/spt.bin', rom_path), rom_path)
     problems = check(rom, fan)
     checked = list(dict.fromkeys(_SEEN))
     left = list(dict.fromkeys(_LEFT))
     if problems:
         for p in problems:
-            print('FAIL', p)
+            print('BAD entry %d: %s' % (_entry(p), p))
         print('audit_item_pics: %d problem(s)' % len(problems))
         return 1
+    A.compared('pictures', len(checked) + len(left), FLOOR)
     print('audit_item_pics: %d pictures re-lettered, nothing outside their boxes differs from the fan' % len(checked))
     for k in left:
         print("left as the fan's, its patch file is not in this copy of the tools: %s" % k)
     control = check(fan, fan)
     seen = list(dict.fromkeys(_SEEN))
     if seen != checked:
-        print('FAIL negative control walked %d pictures, the real run %d' % (len(seen), len(checked)))
-        return 1
+        A.cannot('the negative control walked %d pictures, the real run %d' % (len(seen), len(checked)))
     flagged = [k for k in checked if any(p.startswith(k + ':') for p in control)]
     unflagged = [k for k in checked if k not in flagged]
     print('negative control: the fan ROM is flagged for %d of %d pictures (the old wording is still in it)' % (len(flagged), len(checked)))
     if unflagged:
-        for k in unflagged:
-            print('FAIL negative control does not flag %s' % k)
-        return 1
+        A.cannot('the negative control does not flag %s, so this audit would not see it' % ', '.join(unflagged))
     return 0
 
 
 if __name__ == '__main__':
-    _sys.exit(main(_sys.argv))
+    A.guard(lambda: main(_sys.argv))

@@ -9,8 +9,9 @@ For each such row: bank, string, Japanese source, Capcom's English, the fan text
 that ships instead, lines needed vs allowed, and pixel width of each wrapped line.
 """
 import sys, os, json, io
-PORT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..')
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from paths import work   # noqa: E402
+PORT = work()
 os.chdir(PORT)
 import dstext, condense
 from spt import all_strings

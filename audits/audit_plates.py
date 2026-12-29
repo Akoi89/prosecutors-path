@@ -19,17 +19,22 @@ ROM's own jpn/idlocal.bin and measured against the fan's own plates in the fan R
 Exit status 1 and a line per failure when any check fails. `--selftest` feeds deliberately broken
 plates through the same code and requires each to be caught.
 
-    python audits/audit_plates.py [rom.nds] [fan_rom.nds]
+SCOPE - what this does NOT look at:
+  * Anything in idlocal.bin but the nameplates.
+  * Which name a plate spells: only its letter count, margins and pixels. A plate with another
+    name of the same letter count passes.
+
+    python audits/audit_plates.py [rom.nds] [fan_rom.nds or fan spt.bin]
     python audits/audit_plates.py --selftest [rom.nds] [fan_rom.nds]
 """
 import os as _os
 import struct
 import sys
 
-_REPO = _os.path.dirname(_os.path.dirname(_os.path.abspath(__file__)))
-sys.path.insert(0, _os.path.join(_REPO, 'tools'))
+sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+import auditlib as A_                                         # noqa: E402
 
-import plates as P
+import plates as P                                            # noqa: E402
 
 TEXT = P.TEXT
 A, B = P.FILL_A, P.FILL_B - 1           # visible fill, inclusive
@@ -37,29 +42,8 @@ C0, C1 = P.CLEAR_A, P.CLEAR_B           # the bar piece the build redraws
 FIRST, LAST = 27, 85                    # 86 is empty in the fan too
 
 
-def _default_built():
-    p = _os.path.join(_REPO, 'out', 'GK2 (Official English, DS port).nds')
-    if _os.path.exists(p):
-        return p
-    cand = [f for f in _os.listdir(_os.path.join(_REPO, 'out'))
-            if f.lower().endswith('.nds')] if _os.path.isdir(_os.path.join(_REPO, 'out')) else []
-    if len(cand) == 1:
-        return _os.path.join(_REPO, 'out', cand[0])
-    raise SystemExit('no built ROM in %s - run a build first, or pass one as the first argument'
-                     % _os.path.join(_REPO, 'out'))
-
-
-def _default_fan():
-    import locate
-    rom, _ = locate.find_fan_rom([_REPO, _os.path.dirname(_REPO), _os.getcwd()])
-    if not rom:
-        raise SystemExit('could not find your AAI2 Final v2 ROM - pass it as the second argument')
-    return rom
-
-
 def _idlocal(path):
-    import bufcheck
-    return bufcheck.rom_file(open(path, 'rb').read(), 'jpn/idlocal.bin')
+    return A_.file_of(A_.read(path), 'jpn/idlocal.bin', path)
 
 
 def ink_cols(g):
@@ -253,11 +237,12 @@ def selftest(built, fan):
     print('selftest passed: every broken plate was caught')
 
 
-def main(argv):
+def main():
+    argv = sys.argv[1:]
     st = '--selftest' in argv
     argv = [a for a in argv if a != '--selftest']
-    built_path = argv[0] if argv else _default_built()
-    fan_path = argv[1] if len(argv) > 1 else _default_fan()
+    built_path = argv[0] if argv else A_.default_built()
+    fan_path = A_.fan_rom(argv[1] if len(argv) > 1 else None)
     built, fan = load(built_path), load(fan_path)
     fmin, fdiff = measure(fan)
     print('fan untouched plates: smallest margin %d, largest left/right difference %d' % (fmin, fdiff))
@@ -265,16 +250,17 @@ def main(argv):
     for ln in lines:
         print(ln)
     print('word gap limit %d, exceptions: %s' % (P.WORD_GAP, ', '.join('%d (gaps %s: %s)' % (k, v[0], v[1]) for k, v in sorted(P.THIN_EXCEPTIONS.items())) or 'none'))
+    A_.compared('nameplates', len(lines) + sum(1 for b in bad if 'no text' in b), LAST - FIRST + 1)
     if st:
         selftest(built, fan)
     if bad:
         print('\n%d FAILURE(S):' % len(bad))
         for b in bad:
-            print('  ' + b)
+            print('BAD entry %s' % b)
         return 1
     print('\nnameplate audit passed: %d plates, %d redrawn' % (LAST - FIRST + 1, len(P.PLATES)))
     return 0
 
 
 if __name__ == '__main__':
-    sys.exit(main(sys.argv[1:]))
+    A_.guard(main)
