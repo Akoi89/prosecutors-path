@@ -15,7 +15,7 @@ The tool ships **no game data**; both inputs are files you already own.
 If you applied the release `.xdelta` instead of building, only the first row applies; the
 Collection is never read on that route. Everything below about builds can be skipped, but
 `--verify` and the hang advice still apply, because the ROM is the same apart from two
-newspaper pictures.
+newspaper graphics.
 
 ## Common problems
 
@@ -63,7 +63,7 @@ MATCH with either means it is exactly this version's result, whoever built it.
 **The game gets stuck after I updated**
 On 1.11.6, get the latest version first: 1.11.7 fixed the known spot. Then go back to the title screen, choose Continue, and pick by the rule below.
 
-Which choice to pick depends on the version you started or restarted your current chapter on, even if you've saved again on a newer one since. **1.11.3 or newer:** "From save point" should carry on. **1.11.2 or older, or the fan translation:** update, then choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters. If 1.11.8 ever gets stuck, "From chapter start" gets you out. Keep a copy of your save file before you update.
+Which choice to pick depends on the version you started or restarted your current chapter on, even if you've saved again on a newer one since. **1.11.3 or newer:** select "From save point" to resume. **1.11.2 or older, or the fan translation:** update, then choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters. If 1.11.8 ever gets stuck, "From chapter start" gets you out. Keep a copy of your save file before you update.
 
 **Already updated to 1.11.6 and saved again?** The same rule applies, so go by where you started or restarted the chapter. If that was 1.11.3 to 1.11.5, copy your save file, then load it on the latest version with "From save point". I tried one save of this kind, made on 1.11.5 and saved again on 1.11.6 while walking around, and it carried on past both spots. If yours shows an empty box or a black top screen, or nothing happens where the story should move on, choose "From chapter start". In the stuck spot I tried on 1.11.6, START did nothing, so no save could be made there.
 

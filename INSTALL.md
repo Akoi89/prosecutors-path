@@ -11,7 +11,7 @@ The short version is in the [README](README.md#install). This page has the detai
 
 ## Getting the right ROM
 
-The patch goes on top of the fan translation **AAI2 Final v2**, not on the plain Japanese game. If you haven't got that ROM yet, get the fan team's patch from [romhacking.net](https://www.romhacking.net/translations/2260/) and apply it to your own dump of *Gyakuten Kenji 2* with the instructions there.
+The patch goes on top of the fan translation **AAI2 Final v2**, not on the original Japanese ROM. If you haven't got that ROM yet, get the fan team's patch from [romhacking.net](https://www.romhacking.net/translations/2260/) and apply it to your own dump of *Gyakuten Kenji 2* with the instructions there.
 
 It has to be exactly this file:
 
@@ -77,7 +77,7 @@ If you'd rather the localization came out of your own files than out of the patc
 
 [DETAILS.md](DETAILS.md#building-it-yourself) has the options, the Linux notes and how to build from source.
 
-**A ROM you build isn't quite the same as a patched one.** Two Episode 1 newspapers (the one about the Zheng Fa president's visit, and "The Yatagarasu Reappears!") use patch data that isn't in this repository or in the released programs. If you build, those two pictures stay the fan translation's, so the paper is called Daily Express instead of Mercurial News, and the first one keeps the fan's headline. Everything else is the same. A ROM you build is 49,032,060 bytes, with this SHA-256:
+**A ROM you build isn't quite the same as a patched one.** Two Episode 1 newspapers (the one about the Zheng Fa president's visit, and "The Yatagarasu Reappears!") use patch data that isn't in this repository or in the released programs. If you build, those two graphics stay the fan translation's, so the paper is called Daily Express instead of Mercurial News, and the first one keeps the fan's headline. Everything else is the same. A ROM you build is 49,032,060 bytes, with this SHA-256:
 
 ```
 eea3624b4e36ee2a5c9919dc2b10f81354db4748e8a2b0f8c3a33bef71e5ed69
@@ -91,19 +91,19 @@ Keep a copy of your save file before you update. The new ROM has to have the sam
 
 Then choose Continue. Which choice to pick depends on the version you started or restarted your current chapter on, even if you've saved again on a newer one since.
 
-- **1.11.3 or newer:** "From save point" should carry on.
+- **1.11.3 or newer:** select "From save point" to resume.
 - **1.11.2 or older, or the fan translation:** choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters.
 
 If 1.11.8 ever gets stuck (an empty message box or a black top screen that no button clears), "From chapter start" gets you out. [TROUBLESHOOTING.md](TROUBLESHOOTING.md) has more on why that happens and what I've tried.
 
 ## More fixes
 
-- **"Target window checksum mismatch", or the size is refused:** the ROM isn't AAI2 Final v2. See [Getting the right ROM](#getting-the-right-rom).
+- **"Target window checksum mismatch", or an incorrect ROM size:** the ROM isn't AAI2 Final v2. See [Getting the right ROM](#getting-the-right-rom).
 - **"Unavailable secondary compressor":** you used the cut-down `xdelta3decode.exe` that some packages ship, and it can't read this patch. Use the `xdelta3.exe` in the zip or another full build.
 - **The patched game boots to a black screen:** the ROM you started from was probably wrong. Check its hash, then the hash of the result.
 - **The dialogue turns into strings of accented letters on real hardware:** that's the game's own anti-piracy check. Current versions of TWiLight Menu++ and the DSPico's Pico Loader handle it for this patch. Update your loader, or switch to one of those.
 - **The size is right but the hash isn't:** the file got damaged somewhere. Download the zip again, start from your own copy of AAI2 Final v2 and patch once more.
-- **Your save is gone after updating:** rename the new ROM to the name the old one had.
+- **Your save file isn't recognized after updating:** rename the new ROM to the name the old one had.
 - **The build program stops with "Build failed":** the first 1.11.5 and 1.11.6 programs did that. Delete the unfinished ROM it left and get the program from the latest release. The patch was never affected.
 - **Windows warns about the build program:** it isn't signed. Its hash is in `SHA256SUMS` on the release page.
 

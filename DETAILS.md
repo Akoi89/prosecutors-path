@@ -1,7 +1,7 @@
-# Prosecutor's Path: the detail
+# How Prosecutor's Path works
 
-The longer version of what the [README](README.md) says: building it, what is and is not
-Capcom's, how the text is counted, and how it was made.
+Technical background for the [README](README.md): building the ROM, how the official text is
+counted and fitted to the DS, and the checks each build goes through.
 
 
 ---
@@ -18,8 +18,7 @@ else to install.
 | Linux (glibc 2.35+) | `gk2port-linux-x64` |
 
 **macOS: build from source.** A macOS binary compiled and self-tested fine in CI, but
-nobody ever ran one on an actual Mac, and shipping a binary no one has executed is not
-much of a favour, so it is not built. `pip install UnityPy Pillow numpy` and use
+nobody has run one on an actual Mac, so it isn't released. `pip install UnityPy Pillow numpy` and use
 `tools/build.py` instead, which works the same way.
 
 #### The short version
@@ -128,36 +127,35 @@ Or run the injection alone:
 python tools/inject.py "Gyakuten Kenji 2 (AAI2 Final v2).nds" -o out/GK2-official.nds
 ```
 
-The build prints a full audit of what it did and, crucially, what it refused to do:
+The build prints what it changed and what it refused to change. These are some of the lines
+from the 1.11.8 build:
 
 ```
-strings patched from localization tables:  343
+strings patched from localization tables:  370
 episode titles switched to official names:   27
-kept-fan strings renamed to official names:  64
+kept-fan strings renamed to official names:  2
 entries replaced with official English: 423
 entries where a joined string was split back: 11
 relaid strings rebuilt in the fan layout:   74
-hollow official strings kept as fan:       36
-rows kept as fan to keep their message box: 4
-rows kept as fan to keep a DS-only command:  105  (in 67 script banks)
-sparse official banks swapped row-by-row: 2 (853 rows kept fan)
-records kept as fan - still Japanese:       347
-records kept as fan - fan relaid it vs JP:    38
+hollow official strings kept as fan:       8
+rows kept as fan to keep their message box: 7
+rows kept as fan to keep a DS-only command:  0  (gate off)
+sparse official banks swapped row-by-row: 3 (824 rows kept fan)
+records kept as fan - still Japanese:       334
+records kept as fan - fan relaid it vs JP:    35
 records kept as fan - would lose a message box: 3
-records kept as fan - official-only control code: 21
+records kept as fan - official-only control code: 0
 kept fan text - string count mismatch:  3
 kept fan text - control-code shape off:  8
 nameplates redrawn with official names:      148
 title screen: official logo 248x116 at (4,30), 439/768 tiles, 222 colours
 logic keyword cards: 103 of 133 slots named officially, 206 card images rewritten
-choice strips redrawn with official text: 297 (48 condensed, 17 at a smaller size, 0 without English)
+choice strips redrawn with official text: 297 (48 condensed, 4 at a smaller size, 0 without English)
 voices: 20 slots in Capcom's audio (18 English shouts, 2 sound effects), sound archive 11066644 -> 11283308 bytes
 ```
 
-Every one of those counters is a guard that fired. They exist because each one, once,
-broke the game. The three at the bottom of the guard list were each added after a
-specific hang, and the last two lines of the injection report exist because a player
-hit the thing they now prevent.
+The "kept as fan" counters are guards, described under [Guards](#guards). Most were added
+after a build that broke the game.
 
 ---
 
@@ -165,7 +163,7 @@ hit the thing they now prevent.
 
 ## Coverage
 
-Measured on the 1.11.0 release ROM (sha256 fccfb88e9943c11dc7f9a00ab7c61d471c050495bcf9899aa99b021afada34f4) with `python tools/coverage.py`:
+Measured on the 1.11.8 release with `python tools/coverage.py`. The figures are the same as in 1.11.0:
 
 | Episode | Official | character units |
 |---|---|---|
@@ -191,12 +189,6 @@ official only if it differs from the fan row *after* that row has been given the
 names and episode titles, so a fan-written line with "Bronco Knight" in it is fan text,
 which is what it is. Measured this way v1.4.4 was 93.8%, not 96.5%.
 
-Two figures in this file have been wrong before, both remembered rather than measured;
-this third one was measured, by a rule that had quietly stopped meaning what it said.
-Every number in this table is what `tools/coverage.py` printed for the ROM whose hash
-`--verify` checks. If you build it yourself and get different numbers, this page is the
-thing that is wrong.
-
 The counting is `tools/coverage.py`: character units (everything that is not a control
 code or one of its arguments) in strings whose bytes differ from the fan ROM after names
 and titles, over all character units. Earlier releases quoted "85.7%" from a methodology
@@ -218,7 +210,7 @@ All three now agree. The text is the easy part; the other two are **graphics**:
 
 - **28 dialogue nameplates**: `jpn/idlocal.bin` entries 27-86, one LZ11'd 144×8 tile
   strip each; the text sits on a 42-pixel bar and is redrawn in the fan's own letters
-  (three faces, see BUILD_NOTES), centred like the fan's plates.
+  (three faces, see BUILD_NOTES), centered like the fan's plates.
 - **119 evidence and profile title cards**: 128×16 strips inside that same file's
   sprite bundles, drawn as four 32×16 OAM objects.
 - **297 choice and topic buttons**: the option plates of every choice menu and
@@ -251,11 +243,9 @@ face on the fan's plates (`tools/choice_strips.py`). Long options condense by up
 and then step down a size, as the episode titles do.
 
 `tools/names.py` holds the map and rewrites only strings that are byte-identical to the
-fan ROM's, so official text is never touched: 64 whole rows in the current build, more
-rows renamed line by line where a whole-row rename would not fit, plus 148 nameplates
-and title strips redrawn. Since 1.5.1 no line in the game keeps a fan character name: the five that the
-official name pushed past their box carry hand-shortened lines (`ROWFIX` in `names.py`),
-and a scan of the built ROM finds zero fan names in kept-fan text. See the width guard
+fan ROM's, so official text is never touched: 2 whole rows in the current build, now that
+almost every line is Capcom's, plus 148 nameplates and title strips redrawn. Since 1.5.1 no line in the game keeps a fan character name: where the official name
+pushed a line past its box, the line is shortened by hand (`ROWFIX` in `names.py`), and a scan of the built ROM finds zero fan names in kept-fan text. See the width guard
 under [Guards](#guards). `tools/plates.py` does the graphics.
 
 **Other pictures the fan lettered with a name** (since 1.11.1). Comparing the fan ROM with
@@ -303,7 +293,7 @@ their script is full of line breaks that belong to *their* box, not to the sente
 
 Measured across the whole English corpus: **20,516 of 26,172 newlines end a line of
 40-59 visible characters, and none ever exceeds 59**: the signature of a fixed-width
-wrapper, not an author's choice. Honouring them produced ragged messages: a line of
+wrapper, not an author's choice. Honoring them produced ragged messages: a line of
 two words, then a nearly full line, then a single word left on its own.
 
 Only the **79** newlines immediately followed by `{E20D}` are structural, because that code
@@ -368,20 +358,19 @@ game hangs anyway. Each guard below exists because it happened:
   one in Episode 1 right after the bodyguard's introduction. `dstext.OFFICIAL_TO_DS`
   translates `E2A0`; the injector keeps the fan's string whenever a converted string still
   carries any code absent from the fan script (`records kept as fan - official-only
-  control code`), which is what handles the five `E2B0` tutorial lines.
-- **DS-only engine commands** (v1.4.3): the guard that matters most, and the one that
-  took three tries to get right. See below.
+  control code`). `tools/buttons.py` converts the `E2B0` icons to DS button names, so no
+  string is held back for that reason any more.
+- **A zero unit inside the text** (v1.10.0): the engine ends the string at a zero, so a
+  converted string with one before its end keeps the fan's. It replaced an earlier guard on
+  DS-only commands; see [Counting boxes is not enough](#counting-boxes-is-not-enough).
 - **Option-widget width**: the confrontation and Logic Chess widgets have no measured
   width, so the budget is the widest line the fan ever displayed in that widget. Anything
   wider keeps the fan's line rather than risk a clipped word.
 - **A renamed line that no longer fits** (v1.4.4): Capcom's names are often longer than
   the fan's, so substituting one into a kept-fan row can push a line past the edge of its
   box. The build re-breaks the row to fit. When it can't, usually because the over-wide
-  line ends a box, leaving nowhere to push the word, that row keeps the fan's name. Ten
-  rows do. A single line still reading the fan's name costs less than a clipped one.
-  This guard is why the previous release shipped ten clipped lines and this one doesn't:
-  v1.4.3's DS-only revert handed the rename pass many more rows to work on (84, up from
-  45), and some of them didn't fit.
+  line ends a box, leaving nowhere to push the word, the row is shortened by hand. v1.4.3
+  shipped ten clipped lines before this guard existed.
 - **Per-record defects**: Capcom's English bundle contains `DEMO TEXT` placeholders and
   untranslated Japanese, but *per record*, not per file. Guarding at file level threw
   away 16,780 letters of perfectly good English.
@@ -390,28 +379,19 @@ game hangs anyway. Each guard below exists because it happened:
 
 ### Counting boxes is not enough
 
-This section used to end here, and the game hung anyway.
+A converted string can have the right number of message boxes and still stop the game.
+Capcom's English is longer, so it often has *more* boxes than the fan's. In v1.4.2, `DS[4]` str3
+had 18 boxes against the fan's 16, and Episode 1 still never gave the player control at the
+Gourd Lake stage: an empty box, music playing and nothing to press.
 
-Capcom's script has no touch-screen, A-Button or Logic tutorials, because those are
-DS-only. Converting it can therefore drop the engine commands that drive them. The guard
-above tried to catch that by counting message boxes, on the reasonable-sounding logic
-that missing content means missing boxes.
+From v1.4.3 to v1.9.1, the build kept the fan's line wherever Capcom's had fewer `E041`/`E042`
+codes, 105 rows in all, in the belief that the missing codes caused the hang. They don't: both
+only set the text color. The hang came from an `E2B0` button icon that wasn't converted. Since
+1.10.0 that code is converted, a string with a zero unit inside its text is refused, and the
+older guard is switched off. That returned 77 of the 90 rows it was still holding back to
+Capcom's wording.
 
-It does not. Capcom's prose is **longer**, so the converted string ends up with *more*
-boxes than the fan's while the command inside it is gone. `DS[4]` str3 came out with 18
-boxes against the fan's 16 (a healthy-looking number) and Episode 1 never handed the
-player control at the Gourd Lake stage. Nameplate over an empty box, music playing,
-nothing to press.
-
-So the guard now compares the **commands**, not the boxes: a string that would drop an
-`E041`/`E042` pair keeps the fan's line. That is 105 rows across 67 script banks,
-living in the partner-conversation, examine-check and NPC entries where DS-only
-interaction sits throughout the game. Worth stating plainly, because the first
-announcement of this fix got it wrong: these are *not* concentrated in Episode 1's
-tutorial opening. Episode 1 is where one of them happened to lock the game.
-
-`audit_cmdloss.py` answers the obvious follow-up (*is another command being dropped the
-same way?*) by comparing the strings' commands and arguments with the fan's. A difference
+`audit_cmdloss.py` checks that no other command is lost along the way, by comparing the strings' commands and arguments with the fan's. A difference
 passes only when that string is listed in `audits/accepted_cmdloss.py` with a reason that covers
 every code added or taken out. It doesn't compare every command: nine layout and pacing codes
 (`E050 E081 E101 E102 E104 E106 E107 E108 E20D`) are left out of that comparison. Of those it only
@@ -426,15 +406,11 @@ values the build takes from the fan (`E111 E133 E13C E13D E13F E140 E142`).
 
 ## What doesn't port, and why
 
-The floor isn't laziness. It's structural, and it breaks down cleanly:
+About 0.6% of the script isn't Capcom's, and most of that is never displayed (see
+[Coverage](#coverage)). These are the cases where the official text needs changing or has to
+be left out:
 
-What remains fan (~5.7% of the script):
-
-- **DS-only tutorial and interaction strings**: 105 rows whose official replacement
-  drops an engine command the DS build needs. The largest single category, and the newest:
-  see [Counting boxes is not enough](#counting-boxes-is-not-enough).
-
-- **Relaid strings with no rebuildable partner**: 38 strings whose box counts moved
+- **Relaid strings with no rebuildable partner**: 35 strings whose box counts moved
   against the retail layout in ways the run-rebuild cannot verify (lone strings, or
   runs where the official uses a different box-end variant, e.g. `DS[236]`).
 - **Evidence descriptions and Logic cards that overflow their box**: official English
@@ -448,18 +424,17 @@ What remains fan (~5.7% of the script):
   Capcom text sits in the repo, and each entry carries a result hash: a Collection whose
   wording differs falls back to the fan line instead of applying a stale edit. To check
   them, `python tools/desc_overflow.py OUT.txt` lists every affected row four ways
-  (Japanese, Capcom, condensed, fan) from your own extracted data. Together with the earlier exceptions that makes **135
-  rows where Capcom's wording is edited**: the 108 in `tools/condense.py` (105 generated,
+  (Japanese, Capcom, condensed, fan) from your own extracted data. Together with the earlier exceptions that makes **130
+  places where these tables shorten the text by hand**: the 108 in `tools/condense.py` (105 generated,
   plus 3 hand-written entries that take precedence over their generated versions), 20
   over-wide card titles in `tools/plates.py` (`TRIMS`, 8 of them until 1.6.3 widened the
-  set), and 7 renamed rows in `tools/names.py` (`ROWFIX`).
+  set), and 2 renamed rows in `tools/names.py` (`ROWFIX`).
 - **Hollow official strings**: a few strings are empty or `DEMO TEXT` in the
   Collection's own files.
 - **Menus & UI residue**: DS-only interface text with no official counterpart.
 
-DS-only content is the recurring theme. The touch-screen tutorials, the button prompts,
-the Logic walkthrough, because Capcom's version targets hardware without a second screen or an
-L button, so no official wording has ever existed for a lot of it.
+Most of what's left on screen is DS-only. Capcom's version runs on hardware without a second screen, so
+some save, menu and touch-screen messages have no official wording.
 
 ## Episode titles and the title screen
 
@@ -505,7 +480,7 @@ same thing:
 
 No font, audio or title artwork ships with the tool; like the script, all of it comes out
 of the player's own install. The one set of pictures that does ship is the six close-up
-artworks described under [Legal](README.md#legal). `tools/ncer.py` is the cell-bank reader that made the sprite work
+artworks described under [License](README.md#legal). `tools/ncer.py` is the cell-bank reader that made the sprite work
 possible, and `tools/title_art.py` exports the pieces for inspection.
 
 The game's title screen therefore reads *Prosecutor's Gambit*, Capcom's title, while this
@@ -544,11 +519,11 @@ argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_li
 | `audits/audit_indexargs.py` | Any string-index argument ({E187} and {E081} included), presented-item id, staff-roll page or DS screen value (`DS_VALUE_ARGS`: the map list and the walk, camera and position operands) that differs from the fan's, or a different number of those commands in a string (the Case 2 and Case 4 rebuttal freezes); one accepted row, held to its exact values |
 | `audits/audit_staging.py` | A string's camera, character-position or pose command sequence that no longer matches the fan's, in the same message box (the Case 2 camera fault) |
 | `audits/audit_dangling_wait.py` | A wait on a character ({E14B}) that the string never places and the fan's own string does not wait on either (the Case 3 freeze) |
-| `audits/audit_centring.py` | A centred row ({E20D}) whose engine offset, (240 minus its width) halved, is 0 or 10, a row wider than the line, or a static {E050 0} or {E050 10}: 0x0A is a newline and draws the row flush left, 0x0000 ends the text (the 1.11.3 title and cooking-show defects) |
+| `audits/audit_centring.py` | A centered row ({E20D}) whose engine offset, (240 minus its width) halved, is 0 or 10, a row wider than the line, or a static {E050 0} or {E050 10}: 0x0A is a newline and draws the row flush left, 0x0000 ends the text (the 1.11.3 title and cooking-show defects) |
 | `audits/audit_hotspots.py` | Whether the tap rectangle for Case 4's "point at the burn mark" prompt still covers those words and nothing else; for the nine picture prompts with a local image, whether image and rectangle still equal the fan's, except that an image the port re-letters on purpose (the fixed `RELETTERED` table of boxes in the audit) may differ only inside its boxes, and its palette entry and rectangle not at all |
 | `audits/audit_zeros.py` | A 0x0000 unit in text position that the fan ROM didn't already ship there, which ends the DS engine's string read early, and more 0xFFFF, kana or kanji units in a string than the fan's has (U+30A7, the fan font's e-grave, aside) |
 | `audits/audit_plates.py` | Reads the 59 dialogue nameplates back out of a ROM: ink on the bar's border, a margin below the fan's smallest or lopsided beyond the fan's, letters that touch or split, a word gap below 3 without a listed exception (`plates.THIN_EXCEPTIONS`), and any pixel a redraw may not change; `--selftest` feeds it broken plates and requires each to be caught |
-| `audits/audit_item_pics.py` | For each picture `item_pics.py` re-letters (48 on the 1.11.5 tree): a changed pixel outside the box it declares, the fan's old lettering still present (normalised correlation of the box), or a palette that is not the fan's; the same check on the fan ROM must flag every picture, so a detector that stops detecting is noticed |
+| `audits/audit_item_pics.py` | For each picture `item_pics.py` re-letters (48 on the 1.11.5 tree): a changed pixel outside the box it declares, the fan's old lettering still present (normalized correlation of the box), or a palette that is not the fan's; the same check on the fan ROM must flag every picture, so a detector that stops detecting is noticed |
 | `audits/audit_fixtures.py` | Breaks a copy of your build thirty-two ways across sixteen scripts (the fifteen audits that have a fixture, and the line-width measurement) and checks each one notices; five more runs check that an audit refuses to pass (the fan ROM given as the build, a cut ROM, a comparison of a build with itself, a script with most lines gone) |
 | `audits/audit_typography.py` | Not a width check, a SHAPE check: a spurious space, a line opening with a comma, empty brackets, a stray blank line. None of those make a line too wide, which is how the v1.9.0 development build put a space after 144 re-opened brackets and survived a full review. Compares with the fan's script by default, or with an older ROM you name, since several of these quirks predate this port; it refuses a baseline identical to the build; `--selftest` proves it can fail against eight broken fixtures |
 | `audits/measure_linewidth.py` | Dialogue lines wider than the 240px box, using the font's real advances; exit 1 when there is one. A line also ends where the screen fades between two cards. Its scope is pinned in its docstring because four differently scoped walkers gave four different line totals while agreeing exactly on the over-budget count, so any figure taken from it is quoted with its command. Exit 2 if fewer lines are drawn than the fan script draws |
@@ -574,7 +549,7 @@ argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_li
 | `bag_tex.py` | Puts Capcom's Rook and Knight into the security plan paper of the 3D purse model (texture `bag_01` in `jpn/modelitemlocal.bin`, 1.11.1): redraws only the changed letters inside a mask, keeps the texture's palette, tone and grain, and repacks the entry smaller than the fan's; `bag_tex_reg.json` is the measured fit between the close-up picture and the texture, and `bag_tex_register.py` (development only, needs scipy) is what measured it |
 | `room_names.py` | Re-letters the room names on the cake-contest map pieces (`jpn/cutobj_local.bin` entry 10, `jpn/idlocal.bin` 321, 324 and 327) with Capcom's Gusto's, Scone's, Tangaroa's and Frost's, in faces cut from the fan's own labels at build time; `TANGAROA_OPTION` picks the layout of the one name that does not fit its wedge (1.11.1) |
 | `opening_card.py` | Puts Capcom's English cake-show logo on the Episode 3 opening card (`jpn/opening_local.bin` 13 and 14), keeps the fan's art outside the lettering, matches the overlay frames, and extracts three Collection files into `dump/title/opening` (1.11.1) |
-| `idcom_icons.py` | Capcom's business card and victim's letter pictures for `com/idcom.bin` 281, 573 and 575, registered onto the fan's icons and written in place; since 1.11.2 also the label words on other icons, and `relayout()` lays the whole file out again when the law-office card, the licence or the notebook (483, 519, 563) is stored larger than the fan's slot; `idcom_icons_reg.json` is the measured fit and `idcom_icons_register.py` (development only, needs scipy) is what measured it (1.11.1) |
+| `idcom_icons.py` | Capcom's business card and victim's letter pictures for `com/idcom.bin` 281, 573 and 575, registered onto the fan's icons and written in place; since 1.11.2 also the label words on other icons, and `relayout()` lays the whole file out again when the law-office card, the license or the notebook (483, 519, 563) is stored larger than the fan's slot; `idcom_icons_reg.json` is the measured fit and `idcom_icons_register.py` (development only, needs scipy) is what measured it (1.11.1) |
 | `item_pics.py` / `icon_labels.py` / `plaque_face.py` | In-place re-letterings of item and evidence pictures where the fan's wording differs from Capcom's: the weight block's "30 lb", the keycard icon, the notebook, TV sign, cookbook (painting title, three brass plaques, the frame plaque in two lines), circus bubble, news banner, two chess pictures and the front pages of the Mercurial News (`newspaper.py`; entries 2, 6, 20, with baked patches `newspaper_patch_2.py` for the column lines and `newspaper_patch_20.py` for the whole masthead of entry 20) and its icon (idcom 137, `newspaper.paint_icon`), in `jpn/upcut_local.bin`, `com/idcom.bin` and `com/logic_keyword.bin`. Reads Collection close-ups (main and trial bundles) saved under `dump/title/items/`, each guarded by the sha256 of its decoded pixels, and the fan's entries guarded by sha256 (`--any-rom` skips the guards and leaves the pictures alone). Step 7i of `title_assets`, after the icon swaps and the map and plan steps. `icon_labels.py` sets small label words in the fan's bottle-label face and `plaque_face.py` is the one-pixel face for plaques, bubbles and banners; `item_pics_reg.json` is the measured fit of each texture and `item_pics_register.py` (development only, needs scipy) is what measured it. Buffer check m; audit `audit_item_pics.py` |
 | `art_touch.py` | Puts in the redrawn cake show sign and card, news banner and ticket (`jpn/opening_local.bin` 13, `jpn/upcut_local.bin` 96, 134, 136, 138, 140 to 200, 216, 217) from `art_touch.npz`, after checking that the pictures it replaces are the expected ones. Step 7m (1.11.8) |
 | `arm9_guard.py` | Changes 18 words of the arm9 so that the LZ11 picture decoders stop at the size in the archive table (a damaged table and the decoders that write to video memory aren't covered), and packs it again at the same size; refuses any other arm9 (1.11.8) |
@@ -598,7 +573,7 @@ argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_li
 | `episode_titles.py` | The official episode names in the save-screen strings (on since 1.5.0) |
 | `title_assets.py` | Title logo, episode-title sprites and Logic cards: pulls the assets from the Collection and applies `extract_logo` / `title_logo` / `title_text` / `logic_cards` |
 | `title_version.py` | Paints the build's version into the title screen's empty corner |
-| `condense.py` / `condense_generated.py` | The word-index edits that fit 111 official descriptions into the DS box (result-hashed, no Capcom text) |
+| `condense.py` / `condense_generated.py` | The word-index edits that fit 108 official descriptions into the DS box (result-hashed, no Capcom text) |
 | `coverage.py` | The coverage figures above, recomputed from a built ROM; runs in a private temporary folder and warns when it had to fall back to the width estimate |
 | `rowsplit.py` | Splits any script row whose entry would overrun the engine's fixed 0x2000 load buffer into two chained rows, cutting only at a box end, with every word kept (the 1.11.0 Case 4 crash fix) |
 | `rowfold.py` | Folds those split rows back through the build's split manifest so the audits and `coverage.py` see the fan's row layout |
@@ -619,8 +594,7 @@ Pillow, numpy) because the build checks the sha256 of every Collection texture i
 
 ## How this was built
 
-**Nothing here asks to be taken on trust.** Every figure on this page is reproducible
-by running the tools on your own files: `tools/coverage.py` computes the coverage table,
+The figures on this page can be reproduced by running the tools on your own files: `tools/coverage.py` computes the coverage table,
 and the format work behind it (20,516 of 26,172 newlines, 54 of 429 relaid entries) is
 grounded in measurements over the real files rather than in anyone's recollection.
 `--verify` hashes a finished build against the release's two published references, one for the
@@ -651,9 +625,8 @@ Each audit also carries a `# SCOPE` block stating what it does **not** look at, 
 check with an unstated scope is how something goes unexamined without anyone being wrong
 about anything.
 
-The tooling was written with **LLM assistance**: Claude, driven through Claude Code, over
-a series of sessions. That is stated plainly rather than buried, and so is the rest of the
-record, including the parts that do not flatter it.
+Claude Code was used to develop the porting tools and audits, to shorten some of Capcom's
+text for the DS and to write the 29 short lines that have no equivalent in the Collection.
 
 Every hang but two was found by **playing the game**, not by an offline check (the Case 4
 freeze fixed in 1.10.0 was found by searching for the cause of the Case 2 one, and the stuck
@@ -676,13 +649,11 @@ were sitting in a warning that v1.4.3 printed and nobody read, because the relea
 already tagged by the time it scrolled past. A guard that reports into a wall of counters
 only works if someone reads the wall.
 
-So treat the guards as a record of what has actually gone wrong rather than proof that
-nothing else will, and treat the code as reviewable rather than authoritative. It is about
-44,000 lines across 116 modules, plus 20 audit scripts (the 19 audits and the harness that tests them), MIT licensed, and it ships as source precisely so you do
-not have to take any of the above on faith. Read it before you trust it with a ROM you
-care about, and recompute anything here that matters to you.
+The guards record what has gone wrong before and can't prove that nothing else will. The source
+is about 44,000 lines in 116 files, plus 20 audit scripts (the 19 audits and the one that tests
+them), under the MIT license.
 
-That is also why [issue #1](../../issues/1) asks for players rather than for approval.
+Playtest reports are welcome in [issue #1](../../issues/1).
 Episodes 1, 3, 4 and 5 and the second half of Episode 2 have been finished by a tester,
 across several builds. JuanCraft_yt has played all of Episode 2 on 1.11.4. The automated rig has
 not finished an episode.
@@ -692,13 +663,8 @@ not finished an episode.
 ### The patch file
 
 Releases carry `Prosecutors-Path-X.Y.Z-fan-base.xdelta`, a delta from the AAI2 Final v2
-fan ROM to the built one. It deserves a plain description rather than a quiet link: that
-delta *is* Capcom's script. The localization is its payload, which is what makes it about 6.4 MB
-and what lets it produce the ported ROM without the Collection ever being installed.
-Earlier versions of this page argued against shipping one for exactly that reason. It
-ships anyway, so the trade is written down here instead of left implied.
-
-Three things that section got right and that still hold:
+fan ROM to the built one. It contains Capcom's script, which is why it's about 6.4 MB and why it
+works without the Collection installed.
 
 - **The repository distributes no game data beyond six pictures, some redrawn lettering and a few screenshots.** The
   pictures are the close-ups in `tools/cg_art_final/`, with the lettering drawn into the art. The redrawn lettering is in `tools/art_touch.npz`: the changed
@@ -709,6 +675,5 @@ Three things that section got right and that still hold:
 - **The patch is inert without your own DS copy.** It has to be applied to the AAI2 Final
   v2 ROM, which comes from applying the fan patch to a *Gyakuten Kenji 2* cart you own,
   and the output is the same non-redistributable ROM a local build produces.
-- **Buy the Collection.** It is very good, and it is the reason there is anything to port
-  at all. Building from your own copy remains the route this project is built around, and
-  the only one where nothing has to be taken on trust from whoever uploaded a file.
+- **The Collection is worth buying.** It's the source of everything ported here, and with your
+  own copy you can build the ROM yourself instead of using the patch.
