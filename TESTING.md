@@ -32,9 +32,11 @@ For 1.11.8, the changes are redrawn pictures (the cake show's sign and title car
 
 Seen on 1.11.8 in melonDS: the title screen, a save loaded with "From chapter start" and a 1.11.5 save from Episode 1 with "From save point" (I didn't try a save made on 1.11.7), and the Logic screen opening. The cake show's title card, the TV sign, the ticket, the news banner with its fade and the name label came up correctly in a copy of 1.11.8 that puts the pictures up one after another, and the Logic card in a copy that holds it from the start.
 
+On hardware, I started Episodes 2 and 3 on 1.11.8 on a DSPico and played each one up to where the first investigation starts. Nothing froze and the pictures looked right. The ticket and the news banner come later, in Episode 4, and I've only seen those two in melonDS.
+
 The new code was tried outside the game, by running the game's own loading routine on a PC. 19,220 undamaged loads gave the same result as with the old code. With damaged data from two of the game's picture files, the old code wrote over other memory or crashed in about 95 of 100 tries. The new code did neither, but in about 1 try in 90 with the second file the damage had hit the file's own table, and the picture couldn't be loaded at all. Damaged tables aren't covered, and neither are pictures the game unpacks straight into video memory. In melonDS, parts of Episodes 1, 2 and 3 looked the same as on 1.11.7 on a test build with this code and the 1.11.7 pictures.
 
-Not done: nobody has played 1.11.8 through, and it hasn't been on a DS, DSi or 3DS. I've only looked at the black band behind the episode titles on an earlier test build. I don't know what caused the crashes in issue 4, so I can't say whether this code helps with them.
+Not done: nobody has played 1.11.8 through, on hardware or in an emulator. I've only looked at the black band behind the episode titles on an earlier test build. I don't know what caused the crashes in issue 4, so I can't say whether this code helps with them.
 
 For 1.11.7, the changes are the saved places in Episode 1's first chapter, four answer buttons, leftover fan wording in pictures, character positions in a number of scenes, the order of the credits pages, a few profile ages, the "Commence" banner, some lines that started with a stray punctuation mark, and the build program. The game's own program code is byte for byte the fan ROM's.
 
@@ -151,8 +153,8 @@ produced, and by rendering each changed picture beside the fan's.
 On hardware, 1.4.4 booted and reached gameplay from a DSPico flashcart on a 3DS, and test
 builds of 1.11.0 booted into the first case on a DSi through TWiLight Menu++ and on a
 DSPico, and the 1.11.0 release build boots on both. For 1.11.1: The 1.11.1 release build boots on both as well. The 1.11.2 release build played the Episode 1 opening movie on both, and the 1.11.3 release build got past it and into play in Episode 1 on both. A late
-1.11.7 test build ran in Episode 1 on the DSPico. I haven't booted 1.11.4 to 1.11.6 or 1.11.8 there, I haven't tried anything deeper than the 1.11.3 result
-on hardware, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
+1.11.7 test build ran in Episode 1 on the DSPico. 1.11.8 ran on the DSPico through the openings of Episodes 2 and 3, and that's as far
+as I've gone on hardware. I haven't booted 1.11.4 to 1.11.6 there, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
 
 If the game ever hangs mid-scene, your save isn't damaged. Restart the chapter and open an issue saying where it happened. If you updated partway through that chapter, see TROUBLESHOOTING.md first. On 1.11.6, two 1.11.5 saves from the first chapter of Episode 1 got stuck with "From save point" in the emulator; both play on 1.11.5. 1.11.7 fixes that; what was played is above. Issue #1 is the thread
 for playtest reports.

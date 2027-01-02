@@ -1533,7 +1533,7 @@ the frozen state found the cause.
 
 On hardware, 1.4.4 booted and reached gameplay from a DSPico flashcart on a 3DS. Test builds
 of 1.11.0 booted into the first case on a DSi through TWiLight Menu++ and on a DSPico.
-The 1.11.0 release build boots on both too, and the 1.11.3 one got past the opening movie and into play in Episode 1 on both. A late 1.11.7 test build ran in Episode 1 on the DSPico. I haven't tried anything deeper on hardware, I haven't booted 1.11.4 to 1.11.6 or 1.11.8 there, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
+The 1.11.0 release build boots on both too, and the 1.11.3 one got past the opening movie and into play in Episode 1 on both. A late 1.11.7 test build ran in Episode 1 on the DSPico. 1.11.8 ran there through the openings of Episodes 2 and 3, and I haven't tried anything deeper on hardware. I haven't booted 1.11.4 to 1.11.6 there, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
 
 If the game ever hangs mid-scene, your save isn't damaged, since text is read-only data.
 Restart the chapter and open an issue saying where it happened. Issue #1 is the thread

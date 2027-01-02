@@ -79,7 +79,7 @@ If 1.11.8 ever gets stuck on an empty message box or a black top screen that no 
 ## <a name="playtesters"></a><a name="playtesters-wanted"></a>Testing and reports
 
 - **From players:** JPScaravino finished Episodes 1, 3, 4 and 5 and the second half of Episode 2, on versions from 1.8.5 to 1.11.1. JuanCraft_yt played all of Episode 2 on 1.11.4, and also reported finishing Episode 3.
-- **On hardware:** I ran a late 1.11.7 test build in Episode 1 on a DSPico, and 1.11.3 in Episode 1 on a DSi. 1.11.8 hasn't been on a console yet. The patch hasn't been tried on an original DS.
+- **On hardware:** I played the openings of Episodes 2 and 3 on 1.11.8 on a DSPico, up to where the first investigation starts, and both looked fine. Before that I ran a late 1.11.7 test build in Episode 1 on the DSPico, and 1.11.3 in Episode 1 on a DSi. The patch hasn't been tried on an original DS.
 - **In an emulator:** I loaded older saves and looked at the changed scenes and many of the changed pictures on late test builds of 1.11.7. On 1.11.8 I looked at the redrawn pictures. Most of the small map labels I changed in 1.11.7 haven't been seen in the game.
 - **Not played yet:** nobody has played 1.11.8 from start to finish, and a lot of optional dialogue (wrong answers, side conversations) hasn't been seen by anyone.
 
