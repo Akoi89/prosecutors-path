@@ -8,7 +8,7 @@ itself seems broken, and `gk2port --verify` to check a ROM you already built.
 | | What it is | Where it comes from |
 |---|---|---|
 | **AAI2 Final v2 ROM** | the fan-patched DS ROM, `sha256 08e1f7af…`, 45,165,392 bytes | the AAI2 Final v2 patch applied to your own DS ROM (romhacking.net) |
-| **AA Investigations Collection** | the **PC** build (Steam tested) | your own install; the tool reads it, nothing is copied out |
+| **AA Investigations Collection** | the **PC** build (Steam tested) | your own install; the tool extracts about 160 MB from it into `dump/` |
 
 The tool ships **no game data**; both inputs are files you already own.
 
@@ -23,7 +23,7 @@ newspaper graphics.
 You pointed it at the wrong ROM: a raw Japanese cart, a different patch, or an
 already-built output. It must be the AAI2 Final v2 fan ROM, hash above. Building on
 anything else produces a ROM that boots to a black screen, which is why the check
-exists. If you are certain, `--any-rom` overrides it (expect the black screen).
+exists. Check your ROM against [Getting the right ROM](INSTALL.md#getting-the-right-rom).
 
 **"could not find the Ace Attorney Investigations Collection"**
 Auto-detection scans your Steam libraries. If your copy is elsewhere (non-Steam, or a
@@ -48,12 +48,12 @@ get the program from the latest release page. The patch isn't affected.
 **The patch fails to apply, or the patched ROM boots to a black screen**
 The source ROM was wrong. `xdelta3` needs the AAI2 Final v2 ROM exactly (hash above): a
 raw Japanese cart, a different fan patch, or an already-built output will either be
-rejected outright or decode into something that will not boot. Hash your source before
-blaming the patch, and hash the output afterwards with `gk2port --verify`.
+rejected outright or decode into something that will not boot. Check the source
+ROM's SHA-256 first, then the finished ROM with `gk2port --verify`.
 
-**Windows SmartScreen / macOS Gatekeeper warns**
-The binaries are unsigned (certificates cost money). Verify the SHA-256 on the release
-page, or build from source. On macOS also `xattr -d com.apple.quarantine <file>`.
+**Windows SmartScreen warns**
+The Windows and Linux downloads are unsigned. Compare the file's SHA-256 with the release
+page before you run it, or build from source. On macOS, building from source is the only way.
 
 **Is my built ROM the real thing?**
 `gk2port --verify` (or `--verify "path\to\rom.nds"`) hashes it and checks it against the

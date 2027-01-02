@@ -69,7 +69,7 @@ The build program from the release page checks a ROM too. With both files in one
 
 ## Building it yourself
 
-If you'd rather the localization came out of your own files than out of the patch I uploaded, you can build the ROM from your copy of the *Ace Attorney Investigations Collection*. You need the PC version (tested on Steam) and the same AAI2 Final v2 ROM.
+If you own the *Ace Attorney Investigations Collection* on PC, you can build the ROM directly from its files. You need the PC version (tested on Steam) and the same AAI2 Final v2 ROM.
 
 1. Download `gk2port-windows-x64.exe` or `gk2port-linux-x64` from the [latest release](https://github.com/Akoi89/prosecutors-path/releases/latest) and put it in a folder of its own, next to the AAI2 Final v2 ROM.
 2. Run it. On Windows, double-click it. It finds the ROM, looks for the Collection in your Steam libraries, shows you what it found and asks before it does anything.

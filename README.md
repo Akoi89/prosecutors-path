@@ -64,7 +64,7 @@ You don't need to own the Collection to use the patch. If you're already playing
 
 ### Updating from an older version
 
-If you started your current chapter on 1.11.2 or older, or on the fan translation, you can [finish it before updating](INSTALL.md#your-save) to avoid replaying it.
+If you started your current chapter on 1.11.2 or the fan translation, you can [finish it before updating](INSTALL.md#your-save) to avoid replaying it.
 
 Back up your save, then apply the new patch to your AAI2 Final v2 ROM. Replace your old copy of Prosecutor's Path with the newly patched ROM and keep the same file name, because flashcarts and emulators use it to find the save.
 
