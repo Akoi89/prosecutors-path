@@ -552,7 +552,7 @@ argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_li
 | `audits/audit_fixtures.py` | Breaks a copy of your build thirty-two ways across sixteen scripts (the fifteen audits that have a fixture, and the line-width measurement) and checks each one notices; five more runs check that an audit refuses to pass (the fan ROM given as the build, a cut ROM, a comparison of a build with itself, a script with most lines gone) |
 | `audits/audit_typography.py` | Not a width check, a SHAPE check: a spurious space, a line opening with a comma, empty brackets, a stray blank line. None of those make a line too wide, which is how the v1.9.0 development build put a space after 144 re-opened brackets and survived a full review. Compares with the fan's script by default, or with an older ROM you name, since several of these quirks predate this port; it refuses a baseline identical to the build; `--selftest` proves it can fail against eight broken fixtures |
 | `audits/measure_linewidth.py` | Dialogue lines wider than the 240px box, using the font's real advances; exit 1 when there is one. A line also ends where the screen fades between two cards. Its scope is pinned in its docstring because four differently scoped walkers gave four different line totals while agreeing exactly on the over-budget count, so any figure taken from it is quoted with its command. Exit 2 if fewer lines are drawn than the fan script draws |
-| `audits/romdiff.py` | Which files differ between two ROMs; exit 1 when arm9, arm7 or any overlay differs, exit 2 for a cut ROM or a second ROM that holds the fan script |
+| `audits/romdiff.py` | Which files differ between two ROMs; exit 1 when arm9, arm7 or any overlay differs, except an arm9 that is the old one with the picture decoder guard and nothing else; exit 2 for a cut ROM or a second ROM that holds the fan script |
 | `spt.py` | SPT container parser, both variants, with offset-scale detection |
 | `build_spt.py` | SPT writer |
 | `dstext.py` | Text conversion: fullwidth mapping, pixel wrapping, page breaks, control-code arity; since 1.11.1 it also drops Capcom's line breaks inside long screams and lays those boxes out as even rows |
@@ -576,6 +576,9 @@ argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_li
 | `opening_card.py` | Puts Capcom's English cake-show logo on the Episode 3 opening card (`jpn/opening_local.bin` 13 and 14), keeps the fan's art outside the lettering, matches the overlay frames, and extracts three Collection files into `dump/title/opening` (1.11.1) |
 | `idcom_icons.py` | Capcom's business card and victim's letter pictures for `com/idcom.bin` 281, 573 and 575, registered onto the fan's icons and written in place; since 1.11.2 also the label words on other icons, and `relayout()` lays the whole file out again when the law-office card, the licence or the notebook (483, 519, 563) is stored larger than the fan's slot; `idcom_icons_reg.json` is the measured fit and `idcom_icons_register.py` (development only, needs scipy) is what measured it (1.11.1) |
 | `item_pics.py` / `icon_labels.py` / `plaque_face.py` | In-place re-letterings of item and evidence pictures where the fan's wording differs from Capcom's: the weight block's "30 lb", the keycard icon, the notebook, TV sign, cookbook (painting title, three brass plaques, the frame plaque in two lines), circus bubble, news banner, two chess pictures and the front pages of the Mercurial News (`newspaper.py`; entries 2, 6, 20, with baked patches `newspaper_patch_2.py` for the column lines and `newspaper_patch_20.py` for the whole masthead of entry 20) and its icon (idcom 137, `newspaper.paint_icon`), in `jpn/upcut_local.bin`, `com/idcom.bin` and `com/logic_keyword.bin`. Reads Collection close-ups (main and trial bundles) saved under `dump/title/items/`, each guarded by the sha256 of its decoded pixels, and the fan's entries guarded by sha256 (`--any-rom` skips the guards and leaves the pictures alone). Step 7i of `title_assets`, after the icon swaps and the map and plan steps. `icon_labels.py` sets small label words in the fan's bottle-label face and `plaque_face.py` is the one-pixel face for plaques, bubbles and banners; `item_pics_reg.json` is the measured fit of each texture and `item_pics_register.py` (development only, needs scipy) is what measured it. Buffer check m; audit `audit_item_pics.py` |
+| `art_touch.py` | Puts in the redrawn cake show sign and card, news banner and ticket (`jpn/opening_local.bin` 13, `jpn/upcut_local.bin` 96, 134, 136, 138, 140 to 200, 216, 217) from `art_touch.npz`, after checking that the pictures it replaces are the expected ones. Step 7m (1.11.8) |
+| `arm9_guard.py` | Changes 18 words of the arm9 so that the LZ11 picture decoders stop at the size in the archive table (a damaged table and the decoders that write to video memory aren't covered), and packs it again at the same size; refuses any other arm9 (1.11.8) |
+| `check_packed.py` | Every packed archive entry is LZ11 and its own size equals the one in the archive table, which the guard relies on (1.11.8) |
 | `menu_button.py` | The partner card's "Change Re-creation" button (`jpn/idlocal.bin` 357) becomes Capcom's "Switch re-creations", in letters cut from the button itself; reads only `dump/loc_en.json`. Step 7j, after every other idlocal writer. Buffer check n |
 | `bigg_building.py` | Capcom's "Bigg Building" for the fan's "Grand Tower" on the city map, the cross-section titles and the place cards (16 pictures in `idlocal`, `upcut_local` and `cutobj_local`), in letters cut from the fan's own labels. Step 7d: after the room names (4d) and the last `upcut_local` writer; needs the fan's idlocal 293, 294 and 326 unchanged in the ROM it builds, so the map pieces (7g) run after it. Buffer check o |
 | `bigg_ground.py` | The ground under a city-map label, derived at build time from Capcom's own map in seven languages (`dump/title/bigg_map/`, 14 PNG, sha256-guarded); refuses a picture that does not register |
@@ -600,7 +603,7 @@ argument, where there is one, is the fan's `spt.bin` or the fan ROM (`measure_li
 | `rowsplit.py` | Splits any script row whose entry would overrun the engine's fixed 0x2000 load buffer into two chained rows, cutting only at a box end, with every word kept (the 1.11.0 Case 4 crash fix) |
 | `rowfold.py` | Folds those split rows back through the build's split manifest so the audits and `coverage.py` see the fan's row layout |
 | `e11c.py` | Puts back the fan's `{E11C}` touch-tap on/off commands the port had dropped, and removes three it had added (hash-guarded rows) |
-| `bufcheck.py` | Build-time checks that no script entry, text box, examine row, graphics entry, cutdata slot or Logic banner exceeds what its loader can hold; run by every build. Since 1.11.1 it also checks the room labels, the opening card, the evidence icons and the Promise Notebook strip, and since 1.11.2 the nameplates (k), marker letters (l), item pictures (m), menu button (n), Bigg Building (o), map pieces and plans (p), the nurse's cap (q) and the background signs (s); there is no check r |
+| `bufcheck.py` | Build-time checks that no script entry, text box, examine row, graphics entry, cutdata slot or Logic banner exceeds what its loader can hold; run by every build. Since 1.11.1 it also checks the room labels, the opening card, the evidence icons and the Promise Notebook strip, and since 1.11.2 the nameplates (k), marker letters (l), item pictures (m), menu button (n), Bigg Building (o), map pieces and plans (p), the nurse's cap (q) and the background signs (s); there is no check r. Check y compares the finished ROM's program code with the fan's plus the picture decoder guard |
 | `desc_overflow.py` | Lists every condensed description four ways from your own extracted data |
 
 `build.py --selftest` imports every module the build needs and checks that the data files beside them are
@@ -675,7 +678,7 @@ only works if someone reads the wall.
 
 So treat the guards as a record of what has actually gone wrong rather than proof that
 nothing else will, and treat the code as reviewable rather than authoritative. It is about
-43,000 lines across 113 modules, plus 20 audit scripts (the 19 audits and the harness that tests them), MIT licensed, and it ships as source precisely so you do
+44,000 lines across 116 modules, plus 20 audit scripts (the 19 audits and the harness that tests them), MIT licensed, and it ships as source precisely so you do
 not have to take any of the above on faith. Read it before you trust it with a ROM you
 care about, and recompute anything here that matters to you.
 
@@ -690,15 +693,16 @@ not finished an episode.
 
 Releases carry `Prosecutors-Path-X.Y.Z-fan-base.xdelta`, a delta from the AAI2 Final v2
 fan ROM to the built one. It deserves a plain description rather than a quiet link: that
-delta *is* Capcom's script. The localization is its payload, which is what makes it about 5.7 MB
+delta *is* Capcom's script. The localization is its payload, which is what makes it about 6.4 MB
 and what lets it produce the ported ROM without the Collection ever being installed.
 Earlier versions of this page argued against shipping one for exactly that reason. It
 ships anyway, so the trade is written down here instead of left implied.
 
 Three things that section got right and that still hold:
 
-- **The repository distributes no game data beyond six pictures and a few screenshots.** The
-  pictures are the close-ups in `tools/cg_art_final/`, with the lettering drawn into the art. No ROM, no
+- **The repository distributes no game data beyond six pictures, some redrawn lettering and a few screenshots.** The
+  pictures are the close-ups in `tools/cg_art_final/`, with the lettering drawn into the art. The redrawn lettering is in `tools/art_touch.npz`: the changed
+  pixels only, not whole pictures. No ROM, no
   script, no extracted text. The three `.json` files under `dump/` are integers and
   filenames; `dump/eng` is Capcom's text, and `dump/title` and `dump/voice` are their
   logo, fonts and audio. None of those are in this tree, patch or no patch.

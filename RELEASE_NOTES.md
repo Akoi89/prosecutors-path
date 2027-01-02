@@ -1,17 +1,18 @@
-Version 1.11.7 gets stuck saves moving again, and fixes wrong answer buttons, leftover fan wording in pictures and some characters' movements. Redo the patch on a clean fan-translated ROM; the game's program code didn't change.
+Version 1.11.8 redraws several pictures that were hard to read, and makes the game safer against a picture that loads badly. Redo the patch on a clean fan-translated ROM; this time a small part of the game's program code changed too.
 
 ## What this build fixes
 
-- **Stuck saves.** A save from 1.11.3 to 1.11.5 made during Episode 1's first investigation got stuck on 1.11.6, with an empty message box or a black top screen.
-- **Wrong answer buttons.** In Episodes 2 and 5 a few choices offered something unrelated, or a yes or no that didn't fit.
-- **Old fan wording.** Some maps, plans and other pictures still had it, and the prison yard lit up as jumbled letters.
-- **Scenes.** Some characters walked or stood differently from the original, two vanished while still on screen, and the credits pages were out of order.
-- **Profiles.** A few showed an odd age, or one meant to stay hidden.
-- **Build program.** It stops when a Collection file is missing or empty, and stops or warns when one is damaged. A build from source on Linux now gives the same ROM as one on Windows.
-- **Small text faults.** The "Commence" banner no longer slides in with a letter cut in half, and some lines that started with a stray full stop or quote are fixed.
+- **The cake show's sign and title card.** In Episode 3, "Your 3 PM Cakestravaganza" was so blurry that the 3 PM looked like "3 DM". It's redrawn on the card and on the TV, in one of Capcom's own fonts.
+- **The Breaking News banner.** It was a dark strip with tiny capitals. It's a red bar with a headline you can read.
+- **The Viewing Platform ticket.** The three small lines are redrawn and easier to read.
+- **The Cameraman's name.** The C on the name label is no longer squeezed.
+- **One Logic card.** Capcom's card says "Brick from by snowman", which looks like a slip, so mine says "Brick near the snowman".
+- **Episode title cards.** The band behind the title was see-through. It looked black anyway in the emulator, and now it really is.
+- **Pictures that load badly.** If a picture comes off the card damaged, the game could keep unpacking it past the end of its space and overwrite other things in memory. In most cases it now stops at the end, but some kinds of damage aren't covered. I added this after the crashes in issue 4, but I don't know what caused those, so I can't say it fixes them.
 
 ## Version history
 
+- **v1.11.8** - the cake show sign, Breaking News banner and ticket redrawn, a safeguard for pictures that load badly.
 - **v1.11.7** - stuck saves from 1.11.3 to 1.11.5, wrong answer buttons, leftover fan wording, character positions.
 - **v1.11.6** - the Begin Investigation banner no longer stops halfway after the first Logic connection in Episode 1.
 - **v1.11.5** - the DS menu title reads "Prosecutor's Gambit", and the Newspaper Clipping, its icon and two more Episode 1 newspapers carry Capcom's paper name.
@@ -54,9 +55,10 @@ Version 1.11.7 gets stuck saves moving again, and fixes wrong answer buttons, le
 
 ## Known problems
 
-- **Older saves.** Which choice to pick depends on the version you started or restarted your current chapter on, even if you've saved again on a newer one since. **1.11.3 or newer:** "From save point" should carry on. **1.11.2 or older, or the fan translation:** update, then choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters. If 1.11.7 ever gets stuck (an empty message box or a black top screen that no button clears), "From chapter start" gets you out. Keep a copy of your save file before you update. I played 1.11.5 and 1.11.6 saves and a few older ones in an emulator; the rest comes from reading the script.
+- **Older saves.** Which choice to pick depends on the version you started or restarted your current chapter on, even if you've saved again on a newer one since. **1.11.3 or newer:** "From save point" should carry on. **1.11.2 or older, or the fan translation:** update, then choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters. If 1.11.8 ever gets stuck (an empty message box or a black top screen that no button clears), "From chapter start" gets you out. Keep a copy of your save file before you update. I played 1.11.5 and 1.11.6 saves and a few older ones in an emulator; the rest comes from reading the script.
 - JPScaravino has finished Episodes 1, 3, 4 and 5 (Episode 5 on 1.11.1) and the second half of Episode 2. JuanCraft_yt played all of Episode 2 on 1.11.4 and reported that everything works and looks good. They also said Episode 3 worked from start to finish, without saying which build. A lot of optional dialogue hasn't been played by anyone.
-- What I checked for 1.11.2 to 1.11.6, and what nobody has seen in a running game yet, is in [TESTING.md](TESTING.md). On hardware I've gone as far as Episode 1 on 1.11.3, on a DSi and a DSPico. A late 1.11.7 test build also ran in Episode 1 on the DSPico. I haven't booted 1.11.4 to 1.11.6 there, and no original DS has been tried. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
+- What I checked for 1.11.2 to 1.11.6, and what nobody has seen in a running game yet, is in [TESTING.md](TESTING.md). On hardware I've gone as far as Episode 1 on 1.11.3, on a DSi and a DSPico. A late 1.11.7 test build also ran in Episode 1 on the DSPico. I haven't booted 1.11.4 to 1.11.6 or 1.11.8 there, and no original DS has been tried. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause. 1.11.8 has a safeguard against one thing that could cause crashes like that, but I have no proof that it was the cause.
+- For 1.11.8, in an emulator: I looked at the redrawn sign, the cake show's title card, the news banner, ticket, name label and Logic card, and loaded two saves. I got to most of the pictures with test copies, not by playing up to them. I didn't play further, and nobody has played 1.11.8 through.
 - For 1.11.7, in an emulator: on late test builds, nearly the same as the release, I loaded old saves, played the scenes where characters' movements changed, and saw the "Commence" banner, the new answer buttons, the changed profiles, the changed close-up pictures and plans, and part of the credits. I got to most of that with test copies that jump straight there, not by playing up to it. Most of the small map labels I changed haven't been seen in the game. The sounds are the same as in 1.11.6, and I haven't listened to them on this build.
 - A few pictures were too faint for me to read with confidence, so a picture or two may still carry the fan's wording. If you spot one, send it.
 - "Gavelle" has no accent in Organizer descriptions and in Mind Chess, where the lettering has no accented letters.
@@ -66,9 +68,9 @@ Version 1.11.7 gets stuck saves moving again, and fixes wrong answer buttons, le
 
 ## Files
 
-- `gk2port-windows-x64.exe` and `gk2port-linux-x64`: the build tool, with `SHA256SUMS` alongside them. `gk2port --verify` checks a finished ROM against this version's two published references: sha256 178afaa5d6925808436067dd44753c6ad7035b1be58425ed3a00f017bed56c96 (50,545,380 bytes) for the patched ROM, and 04d73a0a9fcfe305cb344ca036852ba78185a3bf5644be9f83b2518389f06c77 (50,545,916 bytes) for one the program builds, which keeps the fan's version of two newspaper pictures.
-- `Prosecutors-Path-1.11.7-fan-base.xdelta` (5,673,758 bytes, sha256 82dae7edfef28774fca6e7cd5509a98da0925cf95f6dae641c005f2d20d8af61): the patch, uploaded separately and left out of `SHA256SUMS` because it carries Capcom's script.
-- `GK2-v1.11.7.zip` (5,833,289 bytes, sha256 c7805d2e04672968a42d21057e07e95f1ae4c644c01c322b1bdd104c0606d14c): the same patch bundled with `xdelta3.exe`, `apply_patch.bat` (drag your ROM onto it) and a short README.txt.
+- `gk2port-windows-x64.exe` and `gk2port-linux-x64`: the build tool, with `SHA256SUMS` alongside them. `gk2port --verify` checks a finished ROM against this version's two published references: sha256 1847b58bcc90b5dfce24d41da6481b835db77030e6eb791e6bbc16474732e247 (49,031,524 bytes) for the patched ROM, and eea3624b4e36ee2a5c9919dc2b10f81354db4748e8a2b0f8c3a33bef71e5ed69 (49,032,060 bytes) for one the program builds, which keeps the fan's version of two newspaper pictures.
+- `Prosecutors-Path-1.11.8-fan-base.xdelta` (6,428,438 bytes, sha256 795da31611ef7319b5e699baddf9135fd93e4104a67137261b757ced413ba107): the patch, uploaded separately and left out of `SHA256SUMS` because it carries Capcom's script.
+- `GK2-v1.11.8.zip` (6,588,512 bytes, sha256 aa4c03c06d2e1ee0d273f133ba4081313fe8319df53cdeb8406fdd6dd30a6a54): the same patch bundled with `xdelta3.exe`, `apply_patch.bat` (drag your ROM onto it) and a short README.txt.
 - The install steps and the hashes are in [README.md](README.md), and more fixes are in [INSTALL.md](INSTALL.md).
 
 ## Credits

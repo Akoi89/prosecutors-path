@@ -22,10 +22,11 @@ font engine, their English graphics and their menus -- and their ATTENTION
 notice is left intact in every build.
 
 Apart from the README's screenshots, no game data is distributed in this
-repository, with one exception: the six
+repository, with two exceptions. The six
 256x192 pictures under tools/cg_art_final are derived from Capcom's Collection
 artwork and the fan patch's pictures, re-lettered with Capcom's official names
-(see the README's license section). Building requires your own
+(see the README's license section). tools/art_touch.npz holds the changed pixels
+of lettering redrawn for 1.11.8 in the Collection's fonts. Building requires your own
 legally obtained copy of both games, and the resulting ROM must not be
 redistributed: it contains both Capcom's copyrighted localization and the fan
 translation's assets.

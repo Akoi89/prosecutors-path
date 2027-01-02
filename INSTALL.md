@@ -29,20 +29,20 @@ A different version of the fan patch, or a ROM that already has Prosecutor's Pat
 
 ## Patching by hand
 
-You need the AAI2 Final v2 ROM and `Prosecutors-Path-1.11.7-fan-base.xdelta`, which is in the zip and also on its own on the [release page](https://github.com/Akoi89/prosecutors-path/releases/latest).
+You need the AAI2 Final v2 ROM and `Prosecutors-Path-1.11.8-fan-base.xdelta`, which is in the zip and also on its own on the [release page](https://github.com/Akoi89/prosecutors-path/releases/latest).
 
 Put your ROM and the patch in one folder. If your ROM has another name, use that in place of the first name in the command.
 
 **With xdelta3 on Windows,** extract the zip, put your ROM in the same folder and run this in PowerShell there:
 
 ```powershell
-.\xdelta3.exe -d -s "Gyakuten Kenji 2 (AAI2 Final v2).nds" "Prosecutors-Path-1.11.7-fan-base.xdelta" "GK2 (Official English, DS port).nds"
+.\xdelta3.exe -d -s "Gyakuten Kenji 2 (AAI2 Final v2).nds" "Prosecutors-Path-1.11.8-fan-base.xdelta" "GK2 (Official English, DS port).nds"
 ```
 
 **On Linux,** with your distribution's xdelta3, in the folder with both files:
 
 ```bash
-xdelta3 -d -s "Gyakuten Kenji 2 (AAI2 Final v2).nds" "Prosecutors-Path-1.11.7-fan-base.xdelta" "GK2 (Official English, DS port).nds"
+xdelta3 -d -s "Gyakuten Kenji 2 (AAI2 Final v2).nds" "Prosecutors-Path-1.11.8-fan-base.xdelta" "GK2 (Official English, DS port).nds"
 ```
 
 **With DeltaPatcher,** pick your ROM and the patch file and apply. Do it on a copy of your ROM, because it can write over the file you pick.
@@ -57,10 +57,10 @@ If the ROM is wrong, xdelta3 stops with an error. Then [check the result](#check
 Get-FileHash "GK2 (Official English, DS port).nds" -Algorithm SHA256
 ```
 
-It has to be this one, and the file has to be 50,545,380 bytes:
+It has to be this one, and the file has to be 49,031,524 bytes:
 
 ```
-178afaa5d6925808436067dd44753c6ad7035b1be58425ed3a00f017bed56c96
+1847b58bcc90b5dfce24d41da6481b835db77030e6eb791e6bbc16474732e247
 ```
 
 If it isn't, don't use the file. See [More fixes](#more-fixes).
@@ -77,10 +77,10 @@ If you'd rather the localization came out of your own files than out of the patc
 
 [DETAILS.md](DETAILS.md#building-it-yourself) has the options, the Linux notes and how to build from source.
 
-**A ROM you build isn't quite the same as a patched one.** Two Episode 1 newspapers (the one about the Zheng Fa president's visit, and "The Yatagarasu Reappears!") use patch data that isn't in this repository or in the released programs. If you build, those two pictures stay the fan translation's, so the paper is called Daily Express instead of Mercurial News, and the first one keeps the fan's headline. Everything else is the same. A ROM you build is 50,545,916 bytes, with this SHA-256:
+**A ROM you build isn't quite the same as a patched one.** Two Episode 1 newspapers (the one about the Zheng Fa president's visit, and "The Yatagarasu Reappears!") use patch data that isn't in this repository or in the released programs. If you build, those two pictures stay the fan translation's, so the paper is called Daily Express instead of Mercurial News, and the first one keeps the fan's headline. Everything else is the same. A ROM you build is 49,032,060 bytes, with this SHA-256:
 
 ```
-04d73a0a9fcfe305cb344ca036852ba78185a3bf5644be9f83b2518389f06c77
+eea3624b4e36ee2a5c9919dc2b10f81354db4748e8a2b0f8c3a33bef71e5ed69
 ```
 
 `--verify` accepts either ROM.
@@ -94,7 +94,7 @@ Then choose Continue. Which choice to pick depends on the version you started or
 - **1.11.3 or newer:** "From save point" should carry on.
 - **1.11.2 or older, or the fan translation:** choose "From chapter start", which restarts the chapter. You can finish the chapter before you update instead, but only if you started it on 1.11.2 or the fan translation. Older versions always freeze in some chapters.
 
-If 1.11.7 ever gets stuck (an empty message box or a black top screen that no button clears), "From chapter start" gets you out. [TROUBLESHOOTING.md](TROUBLESHOOTING.md) has more on why that happens and what I've tried.
+If 1.11.8 ever gets stuck (an empty message box or a black top screen that no button clears), "From chapter start" gets you out. [TROUBLESHOOTING.md](TROUBLESHOOTING.md) has more on why that happens and what I've tried.
 
 ## More fixes
 

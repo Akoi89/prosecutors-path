@@ -13,6 +13,27 @@ lines went back to the fan text in 1.5.2 and twelve description rows in 1.6.0, s
 98.4%; see the 1.5.0 entry for why the counting changed. The remainder stays in the AAI2
 fan translation; DETAILS.md says exactly why, and which parts.
 
+## v1.11.8: redrawn pictures, picture decoder guard
+
+Changes against 1.11.7. The patched ROM is 49,031,524 bytes, sha256 1847b58bcc90b5dfce24d41da6481b835db77030e6eb791e6bbc16474732e247; one the program builds is 49,032,060 bytes, sha256 eea3624b4e36ee2a5c9919dc2b10f81354db4748e8a2b0f8c3a33bef71e5ed69. Both were built on Windows from files extracted earlier, and `--verify` prints MATCH for each. The patch was applied to the real fan ROM with the bundled `xdelta3.exe`, by hand and with `apply_patch.bat`, and gave the first of those.
+
+Files that differ: `jpn/idlocal.bin` 74; `jpn/logic_keyword_local.bin` 132 and 266; `jpn/opening_local.bin` 0 and 13; `jpn/title_local.bin` (version text); `jpn/upcut_local.bin` 96, 134, 136, 138, 140 to 200, 216 and 217; and arm9. arm7, the overlays and every other file are identical. The ROM is 1,513,856 bytes smaller, nearly all of it because the 60 zoom frames 140 to 199 compress better now.
+
+**Redrawn pictures** (`tools/art_touch.py`, data in `tools/art_touch.npz`, step 7m). The lettering is set in the Collection's own fonts at native size and placed as finished pixels; nothing is scaled. Each source picture and palette is checked before it is replaced, and a damaged data file stops the build.
+- The line "Your 3 PM Cakestravaganza" on the Episode 3 card (`opening_local` 13) and on the TV frames (`upcut_local` 96, 134, 136, 138, 140 to 199), in Mode Mina Large B. 1.11.7 had Capcom's high resolution logo scaled down. Pixels outside the title line are 1.11.7's.
+- The news banner (`upcut_local` 216): a red bar with the headline in two lines, in UD Kakugo M. It uses 21 colours of palette 217 that were unused; `bufcheck.py` allows those and no others.
+- The ticket (`upcut_local` 200): three small lines in UD Kakugo M.
+- The "Cameraman" nameplate (`idlocal` 74, `tools/plates.py`): the fan font's full C.
+
+**Logic card** (`tools/logic_names.py`, `logic_keyword_local` 132 and 266). Capcom's text is "Brick from by snowman" (Japanese: 雪だるまの近くのレンガ, "the brick near the snowman"). The port now says "Brick near the snowman". This one is my wording, not Capcom's.
+
+**Title band** (`tools/title_text.py`, `opening_local` 0). The band behind the episode title was filled with the transparent index; it is now filled with the picture's black, index 15.
+
+**Picture decoder guard** (`tools/arm9_guard.py`). 18 words of the arm9. The two LZ11 decoders stop when the declared size is reached, where the originals could run past it on damaged data and write over the next heap block, and the loaders take that size from the archive table instead of from the packed data. The arm9 is packed again into the same 327,764 bytes. `bufcheck.py` check y compares it with the fan's arm9 plus those 18 words, and `tools/check_packed.py` checks that all 3,743 packed entries in the 34 archives are LZ11 and carry the size in their table. `--any-rom` leaves the guard out when the ROM's code isn't the expected one.
+Tried by running the game's loader in a CPU emulator: 19,220 clean loads gave the same result before and after. With a 16 KB block swapped, the old code damaged the heap or crashed in 3,523 of 3,693 loads (95 percent). The new code, in a separate longer run, did so in 0 of 6,532 and 0 of 4,172 (`com/bustup.bin` 149 to 160 and 179 to 194) and 0 of 2,560 (`com/mapchar.bin`). In 29 of those 2,560 the table itself was damaged and the game got no memory block for the picture; the old code has the same failure. Not covered: a damaged archive table, the decoders that write to video memory, and other kinds of bad reads. This was added after issue 4, whose cause is still unknown.
+
+**Checks.** `audit_item_pics.py` now compares 118 pictures, up from 50. The 68 new ones (66 in `upcut_local`, the Episode 3 card and the episode title band) have to match the approved pictures (`audits/art_touch_approved.json`). `romdiff.py` accepts an arm9 that differs by the guard and nothing else. `test_bufcheck.py` has new cases for damaged arm9 bytes, a cut ROM and damaged tables.
+
 ## v1.11.7: saved places, answer buttons, leftover pictures, scene values, checks
 
 Changes against 1.11.6. The patched ROM is 50,545,380 bytes, sha256 178afaa5d6925808436067dd44753c6ad7035b1be58425ed3a00f017bed56c96; one the program builds is 50,545,916 bytes, sha256 04d73a0a9fcfe305cb344ca036852ba78185a3bf5644be9f83b2518389f06c77. The patched one was built with a full extraction on Windows and on Linux; the other from the same extracted files on both, and by the finished program with a full extraction on Windows; and `--verify` prints MATCH for each. The patch was applied to the real fan ROM with the bundled `xdelta3.exe` and gave the first of those.
@@ -1512,7 +1533,7 @@ the frozen state found the cause.
 
 On hardware, 1.4.4 booted and reached gameplay from a DSPico flashcart on a 3DS. Test builds
 of 1.11.0 booted into the first case on a DSi through TWiLight Menu++ and on a DSPico.
-The 1.11.0 release build boots on both too, and the 1.11.3 one got past the opening movie and into play in Episode 1 on both. A late 1.11.7 test build ran in Episode 1 on the DSPico. I haven't tried anything deeper on hardware, I haven't booted 1.11.4 to 1.11.6 there, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
+The 1.11.0 release build boots on both too, and the 1.11.3 one got past the opening movie and into play in Episode 1 on both. A late 1.11.7 test build ran in Episode 1 on the DSPico. I haven't tried anything deeper on hardware, I haven't booted 1.11.4 to 1.11.6 or 1.11.8 there, and no original DS has been tried at all. One player had three crashes in Episode 2 on 1.11.3 on an Old 3DS (issue 4); I haven't seen those crashes in an emulator, and I don't know the cause.
 
 If the game ever hangs mid-scene, your save isn't damaged, since text is read-only data.
 Restart the chapter and open an issue saying where it happened. Issue #1 is the thread
