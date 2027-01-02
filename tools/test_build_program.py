@@ -553,8 +553,8 @@ def output_never_the_fan_rom(tmp):
 # A second written copy of the version and its two ROM hashes. It can only show that the two copies agree: a digit changed in
 # build.py, or VERSION raised with the old hashes kept, fails here. It cannot show that either copy is right. Only a real
 # build and --verify (with and without the newspaper patches) does that; update both places from that build.
-PUBLISHED = ('1.11.7', '178afaa5d6925808436067dd44753c6ad7035b1be58425ed3a00f017bed56c96',
-             '04d73a0a9fcfe305cb344ca036852ba78185a3bf5644be9f83b2518389f06c77')
+PUBLISHED = ('1.11.8', '1847b58bcc90b5dfce24d41da6481b835db77030e6eb791e6bbc16474732e247',
+             'eea3624b4e36ee2a5c9919dc2b10f81354db4748e8a2b0f8c3a33bef71e5ed69')
 
 
 def hashes_agree_with_the_second_copy(tmp):

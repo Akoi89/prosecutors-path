@@ -17,7 +17,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import locate
 from paths import work, data, FROZEN
 
-VERSION = '1.11.7'
+VERSION = '1.11.8'
 ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # sha256 of the ROM this version's tools produce from the AAI2 Final v2 base.
 # --verify checks a built ROM against it. Update ONLY when the injector changes
@@ -37,14 +37,16 @@ ISSUES = 'https://github.com/Akoi89/prosecutors-path/issues'
 # its {E102} off a card whose own {E101 FFFF} opener is already buffered - only jpn/spt.bin
 # (plus the version text in jpn/title_local.bin) changes);
 # v1.11.7: redrawn picture labels and plans in Capcom's wording, four choice strips, the Mind Chess "Commence"
-# banner and script punctuation/staging fixes - jpn/spt.bin and the picture containers change, no program code).
+# banner and script punctuation/staging fixes - jpn/spt.bin and the picture containers change, no program code;
+# v1.11.8: the cake show sign and card, "Breaking News", the ticket, the Cameraman label, a Logic card and the title band - picture
+# containers only; and arm9_guard.py, the first change to the program code: 18 ARM9 words, repacked to the same size).
 # NOTE this hash is VERSION-SPECIFIC: title_assets paints 'v' + VERSION onto the
 # title screen, so bumping VERSION alone changes the ROM. Move both together.
-REFERENCE_VERSION = '1.11.7'      # the version the two hashes below were made with; the self-test compares it with VERSION
-REFERENCE_ROM_SHA256 = '178afaa5d6925808436067dd44753c6ad7035b1be58425ed3a00f017bed56c96'
+REFERENCE_VERSION = '1.11.8'      # the version the two hashes below were made with; the self-test compares it with VERSION
+REFERENCE_ROM_SHA256 = '1847b58bcc90b5dfce24d41da6481b835db77030e6eb791e6bbc16474732e247'
 # The same ROM with two newspaper pictures left as the fan's. Their patch files (tools/newspaper_patch_*.py) are not in the
 # public repository, so this is what a released program or a clone builds. Move it together with the one above.
-REFERENCE_ROM_PUBLIC_SHA256 = '04d73a0a9fcfe305cb344ca036852ba78185a3bf5644be9f83b2518389f06c77'
+REFERENCE_ROM_PUBLIC_SHA256 = 'eea3624b4e36ee2a5c9919dc2b10f81354db4748e8a2b0f8c3a33bef71e5ed69'
 
 # Bundle name prefixes -> where their TextAssets go. Addressables appends a content
 # hash to every bundle, so these must be matched by prefix, never by full name.
