@@ -48,6 +48,8 @@ dist/
 
 # the README screenshots
 !images/*.png
+!images/compare/*.png
+!images/rhdn/*.png
 
 # saves, patch bundles and archives never belong in the repo
 *.sav
