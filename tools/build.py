@@ -183,13 +183,13 @@ def pause():
 # workflow's --add-data list must carry every json here (checked from source by the self-test)
 TOOLS_DATA = ('desc_font.json', 'select_strips.json', 'txtcut_font.json', 'txtcut_condensed.json', 'map_font.json',
               'cg_art_reg.json', 'bag_tex_reg.json', 'idcom_icons_reg.json', 'item_pics_reg.json',
-              'logic_fan_text.json', 'button_icons.json',
+              'logic_fan_text.json', 'button_icons.json', 'art_touch.npz',
               'cg_art_final/008.png', 'cg_art_final/018.png', 'cg_art_final/118.png',
               'cg_art_final/140.png', 'cg_art_final/260.png', 'cg_art_final/268.png')
 
 
 def file_state(path):
-    """'ok' for a data file that is there and can be used: JSON with something in it, a PNG that opens."""
+    """'ok' for a data file that is there and can be used: JSON with something in it, a PNG that opens, art_touch.npz whole."""
     if not os.path.exists(path):
         return 'MISSING'
     try:
@@ -201,6 +201,9 @@ def file_state(path):
             from PIL import Image
             with Image.open(path) as im:
                 im.load()
+        elif path.endswith('.npz'):
+            import art_touch
+            art_touch.load(path)
     except Exception as e:
         return 'UNREADABLE (%s)' % type(e).__name__
     return 'ok'
@@ -277,7 +280,7 @@ def selftest():
         # from source, prove the list is complete and that the CI workflow bundles every entry: a data file a tool
         # opens that is missing from either one is the v1.6.0 crash (the exe passes the self-test, then fails mid-build)
         listed = {f for f in TOOLS_DATA if '/' not in f}
-        found = {f for f in os.listdir(tools_dir) if f.endswith('.json')}
+        found = {f for f in os.listdir(tools_dir) if f.endswith(('.json', '.npz'))}
         for f in sorted(found - listed):
             ok = False
             print('  tools %-30s NOT IN TOOLS_DATA (add it here and to the workflow)' % f)
@@ -298,7 +301,7 @@ def selftest():
                 'lz11', 'nitro', 'txtcut', 'cg_names', 'cg_art', 'bag_tex', 'opening_card', 'idcom_icons', 'item_pics', 'plaque_face', 'icon_labels', 'menu_button', 'loc_dump', 'title_assets', 'voices',
                 'compact', 'mindchess', 'mc_wait', 'room_names', 'plan_labels', 'gallery_art', 'board_temps', 'mindchess_recn', 'rnan25', 'linefix', 'last_rows', 'rewrite', 'relaid_rows',
                 'condense_rows', 'skipguard', 'sentence_breaks', 'e11c', 'rowsplit', 'cutdata_hotfix', 'props_core', 'props', 'props_bust',
-                'marker_letters', 'bigg_building', 'bigg_ground', 'city_labels', 'city_patches', 'gfx_views',
+                'art_touch', 'marker_letters', 'bigg_building', 'bigg_ground', 'city_labels', 'city_patches', 'gfx_views',
                 'input_hashes', 'bufcheck', 'banner', 'newspaper', 'collection_check', 'collection_hashes',
                 'logic_cards', 'logic_names', 'logic_font', 'rowfold', 'condense_generated'):
         try:

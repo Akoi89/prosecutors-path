@@ -865,6 +865,20 @@ def main(rom_path, dumpdir='dump'):
     bad[-3] ^= 1
     must_raise('upcut palette changed', lambda: bufcheck.check_item_pics(
         cs.rebuild(built_up, {e0 + 1: bytes(bad)}, lz=(e0 + 1,)), fan_up), expect="is not the fan's bytes")
+    o, s217 = bufcheck._table(built_up)[bufcheck.NEWS_ENTRY + 1]     # the headline's palette, stored plain: changed where it lies
+    assert not s217 & 0x80000000
+    c0 = built_up.index(b'TTLP', o, o + s217) + 24
+
+    def news_colour(slot):
+        bad = bytearray(built_up)
+        bad[c0 + 2 * slot] ^= 0xFF
+        return bytes(bad)
+    for slot in (0, 2, 254):                     # its own slots may change, no other colour may
+        assert slot not in bufcheck.NEWS_PAL_SLOTS
+        must_raise('news palette colour %d changed' % slot, lambda: bufcheck.check_item_pics(news_colour(slot), fan_up),
+                   expect="outside the news headline's")
+    bufcheck.check_item_pics(news_colour(bufcheck.NEWS_PAL_SLOTS[0]), fan_up)
+    print('  ok      news palette colour %d (a headline slot) may change' % bufcheck.NEWS_PAL_SLOTS[0])
     tb = bufcheck._table(built_up)
     bad = bytearray(built_up)
     struct.pack_into('<I', bad, e0 * 8 + 4, tb[e0][1] + 4)

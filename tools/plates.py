@@ -75,9 +75,9 @@ HAND = {
 NARROW_SOURCES = ((82, 'Announcer'), (75, 'Bodyguard'))
 # (fan plate, its reading, letters taken from it)
 THIN_CUTS = ((82, 'Announcer', 'er'), (39, 'von Karma', 'n'), (84, 'Shopkeeper', 'k'),
-             (36, 'Courtney', 't'), (52, 'Sahwit', 'w'))
+             (36, 'Courtney', 'Ct'), (52, 'Sahwit', 'w'))
 # (fan plate, its reading, letter, how many repeated columns to drop)
-THIN_SQUEEZE = ((75, 'Bodyguard', 'B', 1), (75, 'Bodyguard', 'd', 1), (36, 'Courtney', 'C', 2))
+THIN_SQUEEZE = ((75, 'Bodyguard', 'B', 1), (75, 'Bodyguard', 'd', 1))
 THIN_DRAWN = {
     'M': _rows('#...#','##.##','#.#.#','#...#','#...#','#...#','#...#'),
     'O': _rows('.#.','#.#','#.#','#.#','#.#','#.#','.#.'),

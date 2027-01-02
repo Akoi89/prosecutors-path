@@ -9,7 +9,7 @@ com/logic_keyword.bin icons) the built ROM's picture is compared with the fan's:
   2. inside that box the luminance pattern of the built picture is NOT the fan's (normalised
      cross-correlation below NCC_MAX): the old lettering, which is what makes that pattern, is gone;
      a 'blank' picture (the old marking wiped and nothing drawn) must be a single index in the box;
-  3. the palette entry is the fan's.
+  3. the palette entry is the fan's (the Breaking News picture 216: every colour used outside its banner is).
 
 The same check run on the fan ROM itself must fail (the old wording is still there); that negative
 control runs every time, so a detector that stops detecting is noticed.
@@ -31,7 +31,7 @@ import numpy as np
 import auditlib as A
 
 NCC_MAX = 0.80
-FLOOR = 50                      # every registered picture; fewer compared is "could not do it"
+FLOOR = 118                     # every registered picture; fewer compared is "could not do it"
 
 
 def _ncc(a, b):
@@ -137,6 +137,8 @@ def check(rom, fan_rom, classes=None):
     problems += check_button(rom, fan_rom)
     problems += check_icons(rom, fan_rom, classes)
     problems += check_newsicons(rom, fan_rom, classes)
+    if not classes:
+        problems += check_art_touch(rom)
     return problems
 
 
@@ -278,14 +280,16 @@ def check_bubbles(up_b, up_f, classes=None):
     return problems
 
 
+NEWS_BAR = (30, 54)             # rows of the Breaking News bar (tools/art_touch.py)
+
+
 def check_banners(up_b, up_f, classes=None):
-    """Replaced banners (item_pics.BANNERS): the palette is the fan's, only the restored box and the bar rows changed, no
-    pixel of the fan's red banner colour is left in the restored box, each bar row is one colour apart from the headline,
-    and the headline is exactly the spec's text in the ink colour."""
+    """The Breaking News banner (item_pics.BANNERS, then the headline of tools/art_touch.py): only palette colours the fan's
+    picture never uses changed, only the restored box and the bar's rows changed, no pixel of the fan's red banner colour is
+    left in the restored box above and below the bar. check_art_touch holds the picture to the approved one."""
     import item_pics as P
     from nitro import nclr
     problems = []
-    dump = _os.path.join(_REPO, 'dump')
     for e, spec in sorted(P.BANNERS.items()):
         if classes and spec['cls'] not in classes:
             continue
@@ -296,38 +300,74 @@ def check_banners(up_b, up_f, classes=None):
             continue
         gb, gf = P.pic_grid(up_b.blob(e)), P.pic_grid(up_f.blob(e))
         pb, pf = nclr(up_b.blob(e + 1)), nclr(up_f.blob(e + 1))
-        if pb != pf:
-            problems.append("%s: palette is not the fan's" % what)
         m = P.banner_regions(spec, gf.shape[1], gf.shape[0])
+        m[NEWS_BAR[0]:NEWS_BAR[1], :] = True
+        kept = set(np.unique(gb[~m]).tolist())
+        bad = [i for i in range(len(pf)) if pb[i] != pf[i] and (i in kept or i == 0)]
+        if len(pb) != len(pf) or bad:
+            problems.append("%s: palette colours %r, used outside the banner, are not the fan's" % (what, bad))
         ys, xs = np.where(gb != gf)
         out = [(int(x), int(y)) for x, y in zip(xs, ys) if not m[y, x]]
         if out:
             problems.append('%s: %d changed pixels outside the banner regions, first %r' % (what, len(out), out[0]))
-        pal = np.array(pb, np.float64)
         x0, y0, x1, y1 = spec['restore']
-        rgb = pal[gb[y0:y1, x0:x1]]
-        red = ((rgb[..., 0] > 190) & (rgb[..., 1] < 70) & (rgb[..., 2] < 70)).sum()
+        rgb = np.array(pb, np.float64)[gb]
+        red = (rgb[..., 0] > 190) & (rgb[..., 1] < 70) & (rgb[..., 2] < 70)
+        red[NEWS_BAR[0]:NEWS_BAR[1], :] = False
+        red = int(red[y0:y1, x0:x1].sum())
         if red:
             problems.append("%s: %d pixels of the fan's red banner are left in the restored box" % (what, red))
-        try:
-            tex = P.load_texture(dump, spec['texture'])
-        except P.ItemError as ex:
-            problems.append('%s: %s' % (what, ex))
-            continue
-        small = P.resample(tex, P.CROP_REG, gf.shape[1], gf.shape[0])
-        _bar, rows = P._bar_rows(small, spec)
-        text = P.banner_text(spec, rows, gf.shape[1])
-        ink = P._snap_pal(pal, (245.0, 245.0, 245.0))
-        ty = [y for _x, y in text]
-        band = (gb[min(ty):max(ty) + 1] == ink)
-        got = {(int(x), int(y) + min(ty)) for y, x in zip(*np.where(band))}
-        if got != text:
-            problems.append('%s: the headline is not exactly %r (%d px differ)' % (what, spec['text'], len(got ^ text)))
-        for y in range(spec['bar'][0], spec['bar'][1]):
-            cols = {int(gb[y, x]) for x in range(gb.shape[1]) if (x, y) not in text}
-            if len(cols) != 1:
-                problems.append('%s: bar row %d is not one colour (%d indices)' % (what, y, len(cols)))
-                break
+    return problems
+
+
+def card_blanked(container):
+    """The opening's tile entry with the card's own cell emptied: what is left belongs to the other cells."""
+    import opening_card as oc
+    from ncer import ncer
+    cells, mapping = ncer(oc.entry(container, oc.E_CELLS)[0])
+    gfx = bytearray(oc.entry(container, oc.E_GFX)[0])
+    doff, tiles = oc.gfx_split(bytes(gfx))
+    tiles = bytearray(tiles)
+    oc.write_cell(tiles, cells[0], mapping, oc.CARD_ORIGIN, np.zeros((oc.CARD_H, oc.CARD_W), np.uint8))
+    gfx[doff:doff + len(tiles)] = tiles
+    return bytes(gfx)
+
+
+def check_art_touch(rom):
+    """Every picture of tools/art_touch.py is, pixel for pixel, the one that was approved by eye. The hashes
+    (art_touch_approved.json) come from the approved pictures, not from a built ROM or from art_touch.npz. For the cake show's
+    card its palette is held too, and every tile outside the card's own cell to 1.11.7's."""
+    import json
+    import cg_art
+    import choice_strips as cs
+    import opening_card as oc
+    from ncer import ncer
+    from txtcut import table
+    problems = []
+    with open(_os.path.join(_os.path.dirname(_os.path.abspath(__file__)), 'art_touch_approved.json')) as f:
+        want = json.load(f)
+    ents = table(cs.rom_file(rom, 'jpn/upcut_local.bin'))
+    for e, sha in sorted((int(k), v) for k, v in want['upcut_local'].items()):
+        what = 'upcut_local entry %d (new lettering)' % e
+        _see(what)
+        rgb = np.asarray(cg_art.decode(ents[e], ents[cg_art.palette_of(ents, e)])[0].convert('RGB'), np.uint8)
+        if hashlib.sha256((rgb >> 3).tobytes()).hexdigest() != sha:
+            problems.append('%s: not the approved picture' % what)
+    what = 'opening_local entry %d (new lettering)' % oc.E_GFX
+    _see(what)
+    op = cs.rom_file(rom, 'jpn/opening_local.bin')
+    cells, mapping = ncer(oc.entry(op, oc.E_CELLS)[0])
+    c = oc.cell_canvas(cells[0], oc.gfx_split(oc.entry(op, oc.E_GFX)[0])[1], mapping, oc.CARD_ORIGIN, (oc.CARD_W, oc.CARD_H))
+    if hashlib.sha256(np.where(c < 0, 0, c).astype(np.uint8).tobytes()).hexdigest() != want['opening_card']:
+        problems.append('%s: not the approved picture' % what)
+    if hashlib.sha256(oc.entry(op, oc.E_PAL)[0]).hexdigest() != want['opening_palette']:
+        problems.append('%s: its palette is not the approved one' % what)
+    if hashlib.sha256(card_blanked(op)).hexdigest() != want['opening_rest']:
+        problems.append('%s: tiles outside the card differ from 1.11.7' % what)
+    what = 'opening_local entry 0 (episode title band)'
+    _see(what)
+    if hashlib.sha256(oc.entry(op, 0)[0]).hexdigest() != want['opening_band']:
+        problems.append("%s: not 1.11.7's with every see-through pixel made solid black" % what)
     return problems
 
 

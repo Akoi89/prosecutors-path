@@ -34,6 +34,14 @@ OVERRIDES = [
     (u'美雲が落ちたのは柵の向こう側', 'Railing'),
 ]
 
+# Capcom's English for a few keywords is ungrammatical; the port words them differently, a
+# deliberate departure (list it in the release notes). Applied last, so the slot is still found by its
+# Japanese description. Card and banner both draw this wording (logic_cards.build).
+#   slot 131, 雪だるまの近くのレンガ: Capcom "Brick from by snowman"; the fan's card said "Brick near the snowman"
+NAME_FIXES = {
+    'Brick from by snowman': 'Brick near the snowman',
+}
+
 
 def _norm(s):
     """Text with whitespace and punctuation removed. The DS description and Capcom's
@@ -106,6 +114,8 @@ def keyword_names(dumpdir=None):
         else:
             if _norm(t) in pair:
                 out[k] = dict(pair[_norm(t)])
+    for v in out.values():
+        v['en'] = NAME_FIXES.get(v['en'], v['en'])
     return out, len(KW)
 
 

@@ -309,6 +309,14 @@ def apply(dumpdir, rom_path, log=print, version=None, any_rom=False):
     import props_bust
     rom, _cap = props_bust.apply_to_rom(rom, dumpdir, log, any_rom)
 
+    # 7m) finished lettering over pictures drawn above: the cake show's title line (7b's card, the sign and the TV frames),
+    #     the Breaking News headline and the Viewing Platform ticket (see tools/art_touch.py); after every other step that
+    #     writes jpn/upcut_local.bin or jpn/opening_local.bin
+    import art_touch
+    rom, touched = art_touch.apply_to_rom(rom, log, any_rom)
+    if not touched:
+        log('new lettering: not applied (see reason above)')
+
     # 8) hotfix: the Coroner's Findings "point at the burn mark" prompt (com/cutdata.bin
     #    slot 47, cut 208) - derive its hit-area rectangles from txtcut's own layout of
     #    the re-wrapped document instead of the JP-retail box our lettering no longer

@@ -236,6 +236,8 @@ ITEM_UPCUT = (2, 6, 20, 54, 58, 60, 66, 84, 86, 96, 104, 106, 134, 136, 200, 216
 # upcut_local pictures drawn by cg_names.py (the contest venue's plan and the keycard log tables): stored literal-only, larger than the fan's stream, which
 # the loader allows as long as the decoded size is the fan's; checked by check m like the others, minus the stored-size rule
 ITEM_UPCUT_BIG = (100, 210, 242)
+NEWS_ENTRY = 216               # the Breaking News picture; its palette takes new colours in these slots only
+NEWS_PAL_SLOTS = (1, 12, 25, 64, 67, 83, 98, 103, 106, 114, 119, 139, 148, 161, 175, 198, 205, 218, 220, 241, 255)
 UPCUT_FIXED_CAP = 0x2F000      # the picture buffer the cut table's column 1 pictures are streamed into
 
 PLATE_FIRST, PLATE_LAST = 27, 86
@@ -1154,7 +1156,7 @@ def check_item_pics(built_up, fan_up):
     palette in the next entry). Each must keep the fan's table field (decoded size, compressed flag), be a real
     LZ11 stream that declares and decodes to exactly that size, be stored in no more bytes than the fan's entry
     (ITEM_UPCUT_BIG, the pictures of tools/cg_names.py, are exempt from that one rule),
-    keep the fan's palette entry byte for byte, and differ from the fan's picture only inside its tile data.
+    keep the fan's palette entry byte for byte (NEWS_ENTRY: outside NEWS_PAL_SLOTS), and differ from the fan's picture only inside its tile data.
     -> {entry: (decoded size, stream bytes used, fan's stored bytes)}."""
     pt, ft = _table(built_up), _table(fan_up)
     if len(pt) != len(ft):
@@ -1194,7 +1196,11 @@ def check_item_pics(built_up, fan_up):
             pal, fpal = lz11.decompress(pal), lz11.decompress(fpal)
         else:
             pal, fpal = pal[:pt[e + 1][1]], fpal[:ft[e + 1][1]]
-        if pal != fpal:
+        if e == NEWS_ENTRY and len(pal) == len(fpal):
+            c0 = pal.find(b'TTLP') + 24                     # the headline's own colours (tools/art_touch.py), nothing else
+            if {(k - c0) // 2 for k in range(len(pal)) if pal[k] != fpal[k]} - set(NEWS_PAL_SLOTS):
+                raise BufCheckError('upcut_local palette entry %d changes colours outside the news headline\'s' % (e + 1))
+        elif pal != fpal:
             raise BufCheckError('upcut_local palette entry %d is not the fan\'s bytes' % (e + 1))
         out[e] = (size, used, len(fstored))
     return out
@@ -1439,7 +1445,7 @@ REDRAWN = {k: {n for r in v.split() for n in range(int(r.split('-')[0]), int(r.s
         '0-2',
     'jpn/upcut_local.bin':
         '2 6 8-9 18-20 28 32 34 36 40 42 48 52 54 58 60 66 72 74 76 78 80 82 84 86 94 96 98 100 102 104 '
-        '106 108 110 112 114 116 118-120 122 124 126 128 130 134 136 138-200 206 208 210 212 214 216 222 '
+        '106 108 110 112 114 116 118-120 122 124 126 128 130 134 136 138-200 206 208 210 212 214 216-217 222 '
         '224 226 228 230 232 234 238 240 242 244 246 248 250 252 254 256 258 260-261 264 266 268-270 274 '
         '276 278 280 282 284 286 288 290 292 294 296',
 }.items()}

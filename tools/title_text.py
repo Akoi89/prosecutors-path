@@ -388,11 +388,16 @@ def build_surface(tag, spec, bundle_dir, outdir, fontcache, log):
           # the buttons, which hides junk in the shared frame tiles behind them)
           from collections import Counter
           bg = Counter(rows[y][x] for y in range(size[1]) for x in range(size[0]) if cov[y][x]).most_common(1)[0][0]
-          # clear the text sprites' area to that fill
+          # clear the text sprites' area to that fill. The splash band is opaque black in the fan's ROM
+          # (no band pixel of any cell is transparent; every pixel not covered by text is index 15), so the fan's own fill goes
+          # back in; the build had cleared it to 0, which draws whatever lies behind the sprite. The text is
+          # painted over black (base=(0, 0, 0) below), so it blends the same way on the opaque band.
+          if tag == 'splash' and pal[bg] != (0, 0, 0):        # another ROM (--any-rom): cleared, as 1.11.7 does
+              bg = 0
           for y in range(size[1]):
               for x in range(size[0]):
                   if cov[y][x]:
-                      rows[y][x] = 0
+                      rows[y][x] = bg if tag == 'splash' else 0
           px = uniform if uniform else spec['px']
           while True:
               img = render_text(title, fontfile, px, ink_rgb + (255,), (out_rgb + (255,)) if out_rgb else None,
