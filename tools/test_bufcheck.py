@@ -7,8 +7,11 @@ then feeds each of checks a to q, s and t (there is no r) a mutated copy (in mem
 BufCheckError. Prints the message of each. Raises if any mutation is accepted
 or the clean blobs are refused.
 """
+import concurrent.futures
 import os
 import struct
+import subprocess
+import tempfile
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -293,8 +296,138 @@ def test_finished_rom(rom, dumpdir):
     fid = struct.unpack_from('<I', rom, table + 24)[0]
     ov = struct.unpack_from('<I', rom, struct.unpack_from('<I', rom, 0x48)[0] + 8 * fid)[0]
     must_raise('an overlay byte', lambda: bufcheck.check_code(flip(rom, ov + 16)), expect='code')
-    must_raise('an arm9 byte, against the fan ROM itself', lambda: bufcheck.check_code(flip(rom, arm9 + 0x4000), rom),
-               expect='code')
+    guard_cases(rom)
+
+
+def _pack_arm9(job):
+    import arm9_guard
+    return arm9_guard.blz_encode(*job)[0]
+
+
+def guard_cases(rom):
+    """The picture decoder guard: the built arm9 against the fan's (made here by putting the original words back)."""
+    import arm9_guard as g
+    import check_packed
+    off, size = g.read_arm9(rom)
+    good = bytes(rom[off:off + size])
+    image, raw, _h, _e = g.blz_decode(good)
+    if bufcheck.unpack_in_place(good) != image:
+        raise SystemExit('FAILED: the arm9 unpacks differently over its own bytes')
+    patches = g.build_patch()
+    if {p[0]: p[2] for p in patches} != bufcheck.GUARD_WORDS:
+        raise SystemExit('FAILED: arm9_guard.py and bufcheck.GUARD_WORDS name different words')
+
+    def job(changes):
+        img = bytearray(image)
+        for addr, word in changes:
+            struct.pack_into('<I', img, g.img_off(addr), word)
+        return bytes(img), raw, size
+    first, last = patches[0], patches[-1]
+    # packing takes about ten seconds a time: four at once
+    with concurrent.futures.ProcessPoolExecutor(4) as pool:
+        fan9, no_first, no_last, one_more = pool.map(_pack_arm9, [
+            job([(p[0], p[1]) for p in patches]), job([(first[0], first[1])]), job([(last[0], last[1])]),
+            job([(0x02000C00, 0x12345678)])])
+    fan = bytearray(rom)
+    fan[off:off + size] = fan9
+    bufcheck.check_code(rom, bytes(fan))
+    bufcheck.check_code(bytes(fan), bytes(fan), guarded=False)
+    print('  PASSED  the guarded arm9 against the fan\'s, and the fan\'s own with --any-rom')
+    must_raise('the guard missing', lambda: bufcheck.check_code(bytes(fan), bytes(fan)), expect='decoder guard')
+    must_raise('the guard there but not reported', lambda: bufcheck.check_code(rom, bytes(fan), guarded=False), expect='code')
+    for p, arm9 in ((first, no_first), (last, no_last)):
+        must_raise('guard word %08X missing' % p[0], lambda arm9=arm9: bufcheck.check_guard(arm9, fan9), expect='decoder guard')
+    must_raise('one more arm9 word changed', lambda: bufcheck.check_guard(one_more, fan9), expect='decoder guard')
+    must_raise('an arm9 byte, against the fan ROM itself', lambda: bufcheck.check_code(flip(rom, off + 0x4000), bytes(fan)), expect='arm9')
+    must_raise('the arm9 one byte shorter', lambda: bufcheck.check_guard(good[:-1], fan9), expect='another size')
+    # every byte of the arm9 counts, and a damaged one gives a message and no traceback
+    for at, what in ((size - 9, 'a filler byte'), (size - 12, 'the last packed byte'), (size - 5, 'the footer length'),
+                     (size - 7, 'the packed length'), (size - 2, 'the unpacked length'), (raw + 1, 'the first packed byte')):
+        for against in (bytes(fan), None):
+            must_raise('%s of the arm9 damaged%s' % (what, '' if against else ', no fan ROM'),
+                       lambda at=at, against=against: bufcheck.check_code(flip(rom, off + at), against), expect='arm9')
+    for against in (bytes(fan), None):
+        must_raise('a byte straight after the arm9', lambda against=against: bufcheck.check_code(flip(rom, off + size + 5), against), expect='expected code')
+    for at in range(size - 13, size - 4000, -37):       # the bytes the console reads first
+        try:
+            bufcheck.unpack_in_place(flip(good, at))
+        except bufcheck.BufCheckError:
+            pass
+
+    def refuses(what, blob, **kw):
+        fd, path = tempfile.mkstemp(suffix='.nds')
+        os.close(fd)
+        try:
+            with open(path, 'wb') as f:
+                f.write(blob)
+            try:
+                g.apply_file(path, **kw)
+                done = True
+            except g.GuardError as e:
+                done = False
+                print('  raised  %s: %s' % (what, str(e)[:110]))
+            with open(path, 'rb') as f:
+                same = f.read() == blob
+        finally:
+            os.remove(path)
+        if done and not kw:
+            raise SystemExit('FAILED to raise: %s' % what)
+        if not same:
+            raise SystemExit('FAILED: %s, but the file was changed' % what)
+    refuses('guarding a ROM that already has the guard', bytes(rom))
+    refuses('the same with --any-rom', bytes(rom), any_rom=True)
+    for at, what in ((size - 12, 'packed byte'), (size - 7, 'packed length')):
+        refuses('a damaged %s' % what, flip(bytes(fan), off + at))
+        refuses('a damaged %s with --any-rom' % what, flip(bytes(fan), off + at), any_rom=True)
+    refuses('a ROM cut short', bytes(fan[:off + size]))
+    at = struct.unpack_from('<I', fan, 0x40)[0]
+    at += struct.unpack_from('<I', fan, at)[0]
+    while not fan[at] & 0x80:                            # the first folder in the root
+        at += 1 + fan[at]
+    at += 1 + (fan[at] & 0x7F)
+    refuses('a folder that holds the root folder', bytes(fan[:at]) + b'\x00\xf0' + bytes(fan[at + 2:]))
+    for what, blob in (('an empty ROM', b''), ('a wild file table', rom[:0x48] + b'\xff' * 4 + rom[0x4C:]),
+                       ('a wrong overlay table size', rom[:0x54] + b'\xff\xff\xff\x7f' + rom[0x58:])):
+        for against in (bytes(fan), None):
+            must_raise('%s%s' % (what, '' if against else ', no fan ROM'),
+                       lambda blob=blob, against=against: bufcheck.check_code(blob, against), expect='cut short or its code')
+    romdiff_cases(rom, bytes(fan), off, size)
+    fa = check_packed._files(rom)['com/bustup.bin'][0]
+    e0 = struct.unpack_from('<I', rom, fa)[0]
+    refuses('a packed picture whose own size differs from the table', flip(bytes(fan), fa + e0 + 1))
+    path = None
+    try:
+        fd, path = tempfile.mkstemp(suffix='.nds')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(fan)
+        g.apply_file(path)
+        with open(path, 'rb') as f:
+            if f.read() != rom:
+                raise SystemExit('FAILED: guarding the fan\'s arm9 again does not give this ROM')
+        print('  PASSED  guarding the fan\'s arm9 again gives this ROM')
+    finally:
+        os.remove(path)
+
+
+def romdiff_cases(rom, fan, off, size):
+    """audits/romdiff.py: exit 0 for the same code or the guard alone, 1 for any other arm9 byte, also between two guarded ROMs."""
+    tool = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'audits', 'romdiff.py')
+    with tempfile.TemporaryDirectory() as d:
+        def put(name, blob):
+            path = os.path.join(d, name)
+            with open(path, 'wb') as f:
+                f.write(blob)
+            return path
+        old, good = put('fan9.nds', fan), put('good.nds', rom)
+        for what, a, blob, want in (
+                ('the guard alone', old, None, 0), ('the same ROM', good, None, 0),
+                ('a byte after the arm9', good, flip(rom, off + size + 5), 1), ('a filler byte', good, flip(rom, off + size - 9), 1),
+                ('a byte after the arm9, old ROM without the guard', old, flip(rom, off + size + 5), 1)):
+            r = subprocess.run([sys.executable, tool, a, good if blob is None else put('bad.nds', blob)],
+                               capture_output=True, text=True, errors='replace')
+            if r.returncode != want or (want and 'BAD' not in r.stdout):
+                raise SystemExit('FAILED: romdiff, %s: exit %d, expected %d\n%s%s' % (what, r.returncode, want, r.stdout[-600:], r.stderr[-600:]))
+            print('  PASSED  romdiff, %s: exit %d' % (what, want))
 
 
 def main(rom_path, dumpdir='dump'):

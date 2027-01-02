@@ -16,8 +16,8 @@ six slots. This step sets all six to the official English name. The header title
 (GYAKUKEN2), the game code and the header CRC (which covers only 0x000..0x15D) are not
 touched, and neither are the icon and palette.
 
-Runs as the LAST step of build.py, after compact (which copies the banner verbatim
-and never resizes the ROM): the output has the same length as the input.
+Runs after compact (which copies the banner verbatim) in build.py; only arm9_guard, which keeps
+every size, comes later: the output has the same length as the input.
 
     python tools/banner.py ROM [--any-rom]      rewrite in place
 """

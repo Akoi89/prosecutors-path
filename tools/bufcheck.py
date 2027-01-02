@@ -156,7 +156,7 @@ x. sweep of the picture containers (SWEEP): the fan's table size fields (idlocal
    picture is not blank (MOST_ONE_VALUE, FLAT_PARTS) and a redrawn palette does not turn its picture black (BLACK_MORE).
 y. (run_final only, on the finished ROM) kenji2_sound.sdat: the fan's SYMB and INFO blocks, exactly the SOUND_CHANGED
    files changed and all of them sample archives, their sizes, sample lengths, loop flags and rates, no sample mostly
-   one value; the banner's CRC, icon and titles; arm9, arm7 and the overlays the fan's.
+   one value; the banner's CRC, icon and titles; arm7 and the overlays the fan's, arm9 the fan's with the picture decoder guard.
 z. idlocal 25, "Commence": no letter fill on the column where its two halves meet (see check_commence).
 NOT checked, because nothing independent says what they should be: the pixels of the pictures the build draws and the
 sound of the samples. A wrong picture that is not blank, or wrong audio that is not silent, passes.
@@ -1466,8 +1466,9 @@ BLACK_CONTAINERS = ('jpn/opening_local.bin', 'jpn/upcut_local.bin')     # palett
 SOUND_CHANGED = (412, 413, 414, 415, 416, 417, 452, 454, 473, 491, 492, 493, 494, 495, 496, 497, 498, 539, 583, 584)
 SOUND_RATES = (22050, 32000)
 SAMPLE_RUN = 0.25
-# arm9, arm7, both overlay tables and every overlay of the fan ROM (the port changes no code)
-CODE_SHA256 = 'e99aa2a1759083cbfcdc74bb1156930c0fc76d6ae67be5e2ca4f4bee6a834481'
+# arm9, arm7, both overlay tables and every overlay: of the fan ROM, and with the picture decoder guard (the port's only code change)
+CODE_SHA256 = {False: 'e99aa2a1759083cbfcdc74bb1156930c0fc76d6ae67be5e2ca4f4bee6a834481',
+               True: 'd7aca24722f9ff7e99ff5aecc77562dfbf5958cce582751c6dcab6466f57d87e'}
 LOW_NIBBLE = bytes(v & 15 for v in range(256))
 HIGH_NIBBLE = bytes(v >> 4 for v in range(256))
 
@@ -1840,20 +1841,98 @@ def code_parts(rom):
     return out
 
 
-def check_code(rom, fan_rom=None):
-    """Check y (code). The code is the fan's: compared with fan_rom's when given, else with CODE_SHA256.
+# the picture decoder guard (arm9_guard.py), written out a second time: address in the game -> the word it must hold
+GUARD_WORDS = {
+    0x01FF82B4: 0xE5960094, 0x01FF82B8: 0xE1A00400, 0x01FF82BC: 0xE3800011, 0x01FF82C0: 0xE58D0000, 0x01FF82C4: 0xEA000003,
+    0x01FF8404: 0xE5970094, 0x01FF8408: 0xE1A00400, 0x01FF840C: 0xE3800011, 0x01FF8410: 0xE5840000, 0x01FF8414: 0xEA000003,
+    0x01FF85A0: 0xE2544001, 0x01FF85AC: 0x12577001,
+    0x0202BE2C: 0xE751500C, 0x0202BE30: 0xE1415095, 0x0202BE34: 0xE2811001, 0x0202BE38: 0xE2522001, 0x0202BE3C: 0x12533001,
+    0x0202BE40: 0xCAFFFFF9}
+
+
+ARM9_TAIL = bytes.fromhex('2106c0de880b000000000000')
+
+
+def unpack_in_place(arm9):
+    """The ARM9 unpacked the way the console does it: backwards, over its own packed bytes, in one buffer."""
+    total = len(arm9)
+    x, grow = struct.unpack_from('<II', arm9, total - 8) if total >= 8 else (0, 0)
+    buf = bytearray(arm9) + bytearray(grow if grow < 0x400000 else 0)
+    src, dst, stop = total - (x >> 24), len(buf), total - (x & 0xFFFFFF)
+    if not 0 <= stop < src <= total - 8 or not 0 < grow < 0x400000:
+        raise BufCheckError('the arm9 code\'s packing footer makes no sense')
+    while src > stop:
+        src -= 1
+        flags = buf[src]
+        for bit in range(7, -1, -1):
+            if src <= stop:
+                break
+            if flags >> bit & 1:
+                src -= 2
+                v = buf[src + 1] << 8 | buf[src]
+                if dst - (v >> 12) - 3 < stop or dst + (v & 0xFFF) + 2 >= len(buf):
+                    raise BufCheckError('the arm9 code is damaged: it does not unpack')
+                for _ in range((v >> 12) + 3):
+                    dst -= 1
+                    buf[dst] = buf[dst + (v & 0xFFF) + 3]
+            else:
+                src -= 1
+                dst -= 1
+                if dst < stop:
+                    raise BufCheckError('the arm9 code is damaged: it does not unpack')
+                buf[dst] = buf[src]
+    if src != stop or dst != stop:
+        raise BufCheckError('the arm9 code does not unpack to its start')
+    return bytes(buf)
+
+
+def check_guard(arm9, fan9):
+    """The ARM9 is the fan's with GUARD_WORDS and nothing else, in the same number of bytes."""
+    if len(arm9) != len(fan9) or not 8 <= arm9[-5] <= 11 or arm9[-8:-5] != fan9[-8:-5] or arm9[-4:] != fan9[-4:]:
+        raise BufCheckError('the arm9 code is packed to another size than the fan\'s')
+    if arm9[-arm9[-5]:-8] != b'\xff' * (arm9[-5] - 8):
+        raise BufCheckError('the arm9 code\'s filler bytes are not the packer\'s')
+    want = bytearray(unpack_in_place(fan9))
+    for addr, word in GUARD_WORDS.items():
+        struct.pack_into('<I', want, addr - 0x02000000 if addr >= 0x02000000 else addr - 0x01FF8000 + 0x741C0, word)
+    if unpack_in_place(arm9) != want:
+        raise BufCheckError('the arm9 code is not the fan\'s with the picture decoder guard')
+
+
+def code_hash(parts):
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(struct.pack('<I', len(p)))
+        h.update(p)
+    return h.hexdigest()
+
+
+def arm9_tail(rom):
+    """The 12 bytes the SDK keeps straight after the arm9 (magic, module parameter offset, 0); no header size covers them."""
+    at = sum(struct.unpack_from('<I', rom, k)[0] for k in (0x20, 0x2C))
+    return bytes(rom[at:at + 12])
+
+
+def check_code(rom, fan_rom=None, guarded=True):
+    """Check y (code). The code is the fan's with the picture decoder guard (arm9_guard.py; guarded=False: without it, for
+    --any-rom): compared with fan_rom's when given, and byte for byte with CODE_SHA256 unless fan_rom is another ROM.
     -> the number of parts."""
-    parts = code_parts(rom)
+    try:
+        parts = code_parts(rom)
+    except BufCheckError:
+        raise
+    except (struct.error, IndexError, ValueError) as e:
+        raise BufCheckError('the ROM is cut short or its code tables are damaged (%s)' % e) from e
+    same = arm9_tail(rom) == (ARM9_TAIL if fan_rom is None else arm9_tail(fan_rom))
     if fan_rom is not None:
-        same = parts == code_parts(fan_rom)
-    else:
-        h = hashlib.sha256()
-        for p in parts:
-            h.update(struct.pack('<I', len(p)))
-            h.update(p)
-        same = h.hexdigest() == CODE_SHA256
+        fan = code_parts(fan_rom)
+        if guarded:
+            check_guard(parts[0], fan[0])
+        same = same and parts[bool(guarded):] == fan[bool(guarded):]
+    if fan_rom is None or code_hash(fan) == CODE_SHA256[False]:
+        same = same and code_hash(parts) == CODE_SHA256[bool(guarded)]
     if not same:
-        raise BufCheckError('arm9, arm7 or an overlay is not the fan\'s code')
+        raise BufCheckError('arm9, arm7 or an overlay is not the expected code')
     return len(parts)
 
 
@@ -1882,8 +1961,8 @@ def check_banner(rom, fan_rom=None):
     return 6
 
 
-def run_final(rom_path, dumpdir, fan_rom=None):
-    """Every check on the FINISHED ROM (after voices, compact and banner). Returns the summary; raises BufCheckError."""
+def run_final(rom_path, dumpdir, fan_rom=None, guarded=True):
+    """Every check on the FINISHED ROM (after voices, compact, banner and the guard). Returns the summary; raises BufCheckError."""
     line = run(rom_path, dumpdir)
     with open(rom_path, 'rb') as f:
         rom = f.read()
@@ -1895,7 +1974,8 @@ def run_final(rom_path, dumpdir, fan_rom=None):
         with open(fan_rom, 'rb') as f:
             base = f.read()
     return ('finished ROM: %s; (y) sound: %d changed files, %d samples end where they should; banner CRC, icon and %d '
-            'titles; %d code parts the fan\'s' % (line, changed, samples, check_banner(rom, base), check_code(rom, base)))
+            'titles; %d code parts the fan\'s%s' % (line, changed, samples, check_banner(rom, base), check_code(rom, base, guarded),
+                                              ' (arm9 with the picture decoder guard)' if guarded else ''))
 
 
 def run(rom_path, dumpdir):

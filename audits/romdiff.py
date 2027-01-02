@@ -10,8 +10,8 @@ was meant to touch one file can be shown to touch exactly that one.
 
 Reports files that differ, that only one side has, and the count that match. The
 program code is compared as well: the whole of arm9 and arm7 (sizes from the
-header), their load and entry addresses, and every overlay, decompressed where compressed. Exit 1 when any code
-differs; 2 when a ROM cannot be read, is cut short, or the second one holds the fan script
+header), the arm9 as it is stored and the 12 bytes after it, their load and entry addresses, and every overlay, decompressed where compressed. Exit 1 when any code
+differs, except an arm9 that is the old one with the picture decoder guard (tools/arm9_guard.py) and nothing else; 2 when a ROM cannot be read, is cut short, or the second one holds the fan script
 (it is the build, the first is what it is compared with). A file that differs is information, not a
 failure: a build is meant to change files.
 Reads only; writes nothing.
@@ -27,6 +27,7 @@ import sys
 sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
 import auditlib as A                                          # noqa: E402
 
+import bufcheck                                               # noqa: E402
 import fontwidths                                             # noqa: E402
 
 OVERLAYS = 46                 # floor: overlays in the fan ROM
@@ -76,6 +77,8 @@ def code(rom, path):
     off9, size9 = struct.unpack_from('<I', rom, 0x20)[0], struct.unpack_from('<I', rom, 0x2C)[0]
     off7, size7 = struct.unpack_from('<I', rom, 0x30)[0], struct.unpack_from('<I', rom, 0x3C)[0]
     out = {'arm9': unpacked(rom[off9:off9 + size9], 'arm9 of ' + path), 'arm7': rom[off7:off7 + size7]}
+    # the packed bytes count too: the console unpacks them in place, and the 12 bytes after them belong to the arm9
+    out['arm9 as stored'], out['bytes after the arm9'] = rom[off9:off9 + size9], bufcheck.arm9_tail(rom)
     # where each program is loaded and entered
     out['arm9 addresses'], out['arm7 addresses'] = rom[0x24:0x2C], rom[0x34:0x3C]
     fat = struct.unpack_from('<I', rom, 0x48)[0]
@@ -141,6 +144,13 @@ def main():
     for name in sorted(set(ca) | set(cb)):
         if ca.get(name) != cb.get(name):
             changed_code.append(name)
+    if 'arm9' in changed_code:
+        try:
+            bufcheck.check_guard(bufcheck.code_parts(rb)[0], bufcheck.code_parts(ra)[0])
+            changed_code = [n for n in changed_code if n not in ('arm9', 'arm9 as stored')]
+            print('  arm9: the old one with the picture decoder guard (%d words) and nothing else' % len(bufcheck.GUARD_WORDS))
+        except bufcheck.BufCheckError as e:
+            print('  arm9: %s' % e)
     print('  header %s' % ('identical' if ra[:0x200] == rb[:0x200] else 'DIFFERS (information)'))
     A.compared('overlays', min(sum(n.startswith('overlay') for n in c) for c in (ca, cb)), OVERLAYS)
     print('code pieces that differ: %d of %d' % (len(changed_code), len(set(ca) | set(cb))))

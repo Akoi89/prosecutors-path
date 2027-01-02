@@ -303,7 +303,7 @@ def selftest():
                 'condense_rows', 'skipguard', 'sentence_breaks', 'e11c', 'rowsplit', 'cutdata_hotfix', 'props_core', 'props', 'props_bust',
                 'art_touch', 'marker_letters', 'bigg_building', 'bigg_ground', 'city_labels', 'city_patches', 'gfx_views',
                 'input_hashes', 'bufcheck', 'banner', 'newspaper', 'collection_check', 'collection_hashes',
-                'logic_cards', 'logic_names', 'logic_font', 'rowfold', 'condense_generated'):
+                'logic_cards', 'logic_names', 'logic_font', 'rowfold', 'condense_generated', 'check_packed', 'arm9_guard'):
         try:
             __import__(mod)
             print('  import %-29s ok' % mod)
@@ -727,12 +727,14 @@ def build_rom(a, dumpdir, out_path, total):
     voices.apply(dumpdir, out_path, loudness=not a.no_loudness)
     import compact
     compact.compact_file(out_path)
-    # last: compact copies the banner verbatim and keeps the ROM length, so nothing after this can move it
+    # after compact, which copies the banner verbatim; the guard below keeps every size, so nothing moves it
     step(6, total, 'DS banner title')
     import banner
     banner.apply_file(out_path, any_rom=a.any_rom)
-    # voices, compact and banner wrote to the ROM after step 5's check, so the finished file is checked again
-    print(bufcheck.run_final(out_path, dumpdir, a.fan_rom), flush=True)
+    import arm9_guard
+    guarded = arm9_guard.apply_file(out_path, any_rom=a.any_rom)
+    # voices, compact, banner and the guard wrote to the ROM after step 5's check, so the finished file is checked again
+    print(bufcheck.run_final(out_path, dumpdir, a.fan_rom, guarded), flush=True)
 
 
 def run():
@@ -756,8 +758,9 @@ def run():
         if msg:
             print('\nerror: %s' % msg, file=sys.stderr)
             return 1
+        import arm9_guard
         import bufcheck
-        if isinstance(e, bufcheck.BufCheckError):       # a check of ours said no: its reason says what, no traceback
+        if isinstance(e, (bufcheck.BufCheckError, arm9_guard.GuardError)):       # a check of ours said no: its reason says what, no traceback
             print('\nerror: the built ROM failed a check: %s\nNo new ROM was made, and an earlier one was left as it was. '
                   'Please report this at %s.' % (e, ISSUES), file=sys.stderr)
             return 1
